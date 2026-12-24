@@ -1,5 +1,6 @@
+import { formatDay } from "@/lib/deadlines";
 import { apiFetch } from "./client";
-import type { Note } from "@/demo/data";
+import type { Note, NoteSection } from "@/demo/data";
 
 export interface CreateNotePayload {
   title: string;
@@ -11,7 +12,15 @@ export interface CreateNotePayload {
   published?: boolean;
 }
 
-export function normalizeNote(raw: any): Note {
+/** A note as it may arrive: any field missing, or in the API's older snake_case. */
+type RawNote = Partial<Omit<Note, "sections">> & {
+  updatedAt?: string | null;
+  classroom_id?: string;
+  concept_ids?: string[];
+  sections?: (Partial<NoteSection> & { concept_id?: string })[];
+};
+
+export function normalizeNote(raw: RawNote | null | undefined): Note {
   if (!raw || typeof raw !== "object") {
     return {
       id: "",
@@ -31,7 +40,7 @@ export function normalizeNote(raw: any): Note {
       ? raw.concept_ids
       : [];
   const sections = Array.isArray(raw.sections)
-    ? raw.sections.map((s: any, idx: number) => ({
+    ? raw.sections.map((s, idx) => ({
         id: String(s?.id || `s-${idx + 1}`),
         heading: String(s?.heading || "Section"),
         body: String(s?.body || ""),
@@ -49,7 +58,7 @@ export function normalizeNote(raw: any): Note {
     conceptIds,
     published: Boolean(raw.published),
     status,
-    updated: String(raw.updated || "Recently"),
+    updated: raw.updatedAt ? formatDay(raw.updatedAt) : String(raw.updated || "Recently"),
     summary: String(raw.summary || ""),
     content: String(raw.content || ""),
     sections,
@@ -93,7 +102,12 @@ export async function deleteNote(
   const url = classroomId
     ? `/classrooms/${encodeURIComponent(classroomId)}/notes/${encodeURIComponent(id)}`
     : `/notes/${encodeURIComponent(id)}`;
-  return apiFetch<{ status: string; id: string; classroomId: string; reconciledConcepts: string[] }>(url, {
+  return apiFetch<{
+    status: string;
+    id: string;
+    classroomId: string;
+    reconciledConcepts: string[];
+  }>(url, {
     method: "DELETE",
   });
 }

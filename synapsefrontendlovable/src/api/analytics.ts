@@ -158,7 +158,7 @@ export interface TeacherTestMetric {
   classroomName: string;
   status: string;
   durationMin: number;
-  due: string;
+  due: string | null;
   dueAt: string | null;
   createdAt: string | null;
   submissionCount: number;
@@ -191,10 +191,11 @@ export interface TeacherAnalyticsDashboard {
   recentActivity: TeacherActivityItem[];
 }
 
-export async function getTeacherAnalyticsDashboard(classroomId?: string): Promise<TeacherAnalyticsDashboard> {
+export async function getTeacherAnalyticsDashboard(
+  classroomId?: string,
+): Promise<TeacherAnalyticsDashboard> {
   const url = classroomId
     ? `/analytics/teacher-dashboard?classroom_id=${encodeURIComponent(classroomId)}`
     : "/analytics/teacher-dashboard";
   return apiFetch<TeacherAnalyticsDashboard>(url);
 }
-

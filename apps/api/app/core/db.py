@@ -1,6 +1,9 @@
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 import os
+import sys
+
+import app.core.config  # noqa: F401  (loads .env before DB_URL is resolved below)
 from sqlalchemy import (
     Boolean,
     Column,
@@ -14,6 +17,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase
+from sqlalchemy.types import TypeDecorator
 
 def get_database_url() -> str:
     # Priority: DATABASE_URL, then SYNAPSE_DB_URL, then default sqlite
@@ -50,6 +54,23 @@ class Base(DeclarativeBase):
     pass
 
 
+class UTCDateTime(TypeDecorator):
+    """Always reads back timezone-aware UTC. SQLite drops the timezone, which made browsers read times as local."""
+
+    impl = DateTime(timezone=True)
+    cache_ok = True
+
+    def process_bind_param(self, value, dialect):
+        if value is None:
+            return None
+        return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
+
+    def process_result_value(self, value, dialect):
+        if value is None:
+            return None
+        return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
+
+
 class UserRow(Base):
     __tablename__ = "users"
 
@@ -58,8 +79,8 @@ class UserRow(Base):
     email = Column(String, unique=True, nullable=False, index=True)
     password_hash = Column(String, nullable=False)
     role = Column(String, nullable=False)  # "teacher" | "student"
-    created_at = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
-    updated_at = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
+    created_at = Column(UTCDateTime, nullable=False, default=lambda: datetime.now(timezone.utc))
+    updated_at = Column(UTCDateTime, nullable=False, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
 
 
 class ClassroomRow(Base):
@@ -71,8 +92,8 @@ class ClassroomRow(Base):
     join_code = Column(String, unique=True, nullable=False, index=True)
     teacher_id = Column(String, ForeignKey("users.id"), nullable=False)
     description = Column(Text, nullable=True)
-    created_at = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
-    updated_at = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
+    created_at = Column(UTCDateTime, nullable=False, default=lambda: datetime.now(timezone.utc))
+    updated_at = Column(UTCDateTime, nullable=False, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
 
 
 class EnrollmentRow(Base):
@@ -82,7 +103,7 @@ class EnrollmentRow(Base):
     id = Column(String, primary_key=True)
     classroom_id = Column(String, ForeignKey("classrooms.id"), nullable=False)
     student_id = Column(String, ForeignKey("users.id"), nullable=False)
-    enrolled_at = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
+    enrolled_at = Column(UTCDateTime, nullable=False, default=lambda: datetime.now(timezone.utc))
 
 
 class NoteRow(Base):
@@ -97,7 +118,7 @@ class NoteRow(Base):
     sections = Column(Text, nullable=False, default="[]")  # JSON string of sections
     concept_ids = Column(Text, nullable=False, default="[]")  # JSON string of concept ids
     status = Column(String, nullable=False, default="READY")  # "PROCESSING" | "READY" | "FAILED"
-    updated_at = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
+    updated_at = Column(UTCDateTime, nullable=False, default=lambda: datetime.now(timezone.utc))
 
 
 class TestRow(Base):
@@ -108,11 +129,11 @@ class TestRow(Base):
     classroom_id = Column(String, ForeignKey("classrooms.id"), nullable=False)
     duration_min = Column(Integer, nullable=False, default=20)
     due = Column(String, nullable=True)
-    due_at = Column(DateTime(timezone=True), nullable=True)
+    due_at = Column(UTCDateTime, nullable=True)
     status = Column(String, nullable=False, default="draft")  # "draft" | "published"
     concept_ids = Column(Text, nullable=False, default="[]")  # JSON string
     questions = Column(Text, nullable=False, default="[]")  # JSON string
-    created_at = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
+    created_at = Column(UTCDateTime, nullable=False, default=lambda: datetime.now(timezone.utc))
 
 
 class SubmissionRow(Base):
@@ -124,7 +145,7 @@ class SubmissionRow(Base):
     score = Column(Float, nullable=False)
     answers = Column(Text, nullable=True)  # JSON string
     is_late = Column(Boolean, nullable=False, default=False)
-    submitted_at = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
+    submitted_at = Column(UTCDateTime, nullable=False, default=lambda: datetime.now(timezone.utc))
 
 
 class NotificationRow(Base):
@@ -138,8 +159,8 @@ class NotificationRow(Base):
     message = Column(Text, nullable=False)
     related_entity_type = Column(String, nullable=True)  # "note" | "test"
     related_entity_id = Column(String, nullable=True)
-    created_at = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
-    read_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(UTCDateTime, nullable=False, default=lambda: datetime.now(timezone.utc))
+    read_at = Column(UTCDateTime, nullable=True)
 
 
 class AnalysisPayloadRow(Base):
@@ -151,7 +172,7 @@ class AnalysisPayloadRow(Base):
     concept_id = Column(String, nullable=False)
     mastery = Column(Float, nullable=False)
     trend = Column(String, nullable=False)
-    computed_at = Column(DateTime(timezone=True), nullable=False)
+    computed_at = Column(UTCDateTime, nullable=False)
 
 
 class ConceptRow(Base):
@@ -164,7 +185,7 @@ class ConceptRow(Base):
     normalized_name = Column(String, nullable=False, index=True)
     description = Column(Text, nullable=True)
     related_concept_ids = Column(Text, nullable=False, default="[]")  # JSON string
-    created_at = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
+    created_at = Column(UTCDateTime, nullable=False, default=lambda: datetime.now(timezone.utc))
 
 
 class AIJobRow(Base):
@@ -181,10 +202,10 @@ class AIJobRow(Base):
     payload = Column(Text, nullable=False, default="{}")
     result = Column(Text, nullable=True)
     error = Column(Text, nullable=True)
-    created_at = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
-    started_at = Column(DateTime(timezone=True), nullable=True)
-    completed_at = Column(DateTime(timezone=True), nullable=True)
-    updated_at = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
+    created_at = Column(UTCDateTime, nullable=False, default=lambda: datetime.now(timezone.utc))
+    started_at = Column(UTCDateTime, nullable=True)
+    completed_at = Column(UTCDateTime, nullable=True)
+    updated_at = Column(UTCDateTime, nullable=False, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
 
 
 async def init_db() -> None:
@@ -224,14 +245,13 @@ async def get_db():
 
 @asynccontextmanager
 async def get_session_context():
-    try:
-        from app.main import app
-        override = app.dependency_overrides.get(get_db)
-        if override:
-            async for s in override():
-                yield s
-                return
-    except Exception:
-        pass
+    # Honour a get_db override (tests) when the API is loaded in this process. The
+    # standalone worker never loads it, so it always uses SessionLocal.
+    main_module = sys.modules.get("app.main")
+    override = main_module.app.dependency_overrides.get(get_db) if main_module else None
+    if override:
+        async with asynccontextmanager(override)() as session:
+            yield session
+        return
     async with SessionLocal() as session:
         yield session

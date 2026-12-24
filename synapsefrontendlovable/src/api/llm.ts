@@ -20,9 +20,7 @@ export const sendLlmChat = createServerFn({ method: "POST" })
   .validator((d: ChatPayload) => d)
   .handler(async ({ data }) => {
     const backendUrl =
-      process.env["VITE_API_BASE_URL"] ||
-      process.env["SYNAPSE_API_URL"] ||
-      "http://localhost:8000";
+      process.env["VITE_API_BASE_URL"] || process.env["SYNAPSE_API_URL"] || "http://localhost:8000";
 
     const clientSecret = process.env["SYNAPSE_CLIENT_SECRET"] || "";
 

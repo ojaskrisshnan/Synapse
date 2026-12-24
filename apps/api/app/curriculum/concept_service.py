@@ -1,5 +1,6 @@
 import json
 import re
+import unicodedata
 import uuid
 from typing import Any
 
@@ -11,8 +12,13 @@ from app.curriculum.tagging import ProposedConcept
 
 
 def normalize_concept_name(name: str) -> str:
-    """Canonical representation of a concept name for deduplication."""
-    return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9\s]", "", name.strip().lower())).strip()
+    """
+    Canonical representation of a concept name for deduplication. Ignores case and
+    punctuation, but keeps every script and tells C, C++ and C# apart.
+    """
+    text = unicodedata.normalize("NFKC", name).casefold()
+    kept = "".join(ch for ch in text if ch.isspace() or ch in "+#" or unicodedata.category(ch)[0] in "LMN")
+    return " ".join(kept.split())
 
 
 async def sync_classroom_concepts(
@@ -57,8 +63,9 @@ async def sync_classroom_concepts(
             if p.summary and len(p.summary) > len(existing_row.description or ""):
                 existing_row.description = p.summary
         else:
-            slug = re.sub(r"[^a-z0-9]+", "-", norm).strip("-")[:20]
-            concept_id = f"c-{slug}-{uuid.uuid4().hex[:6]}"
+            slug = re.sub(r"[^a-z0-9]+", "-", norm).strip("-")[:20].strip("-")
+            # The slug is empty for names with no Latin letters
+            concept_id = "-".join(part for part in ("c", slug, uuid.uuid4().hex[:6]) if part)
             new_row = ConceptRow(
                 id=concept_id,
                 classroom_id=classroom_id,

@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { ChevronDown, ChevronRight, Maximize2, Search, X } from "lucide-react";
 import { z } from "zod";
 import { meta } from "@/lib/meta";
+import { plural } from "@/lib/plural";
 import { MasteryBar, StateBadge, Trend } from "@/components/synapse/ui";
 import { useDemo } from "@/stores/demo-store";
 import { useNotes, useMastery } from "@/services/synapse";
@@ -16,7 +17,8 @@ const GraphScene = lazy(() => import("@/components/synapse/GraphScene"));
 
 export const Route = createFileRoute("/student/graph")({
   validateSearch: z.object({ focus: z.string().optional() }),
-  head: () => meta("Knowledge graph", "Explore everything you know as an interactive 3D graph of concepts."),
+  head: () =>
+    meta("Knowledge graph", "Explore everything you know as an interactive 3D graph of concepts."),
   component: GraphPage,
 });
 
@@ -90,7 +92,7 @@ function GraphPage() {
   const c = selected
     ? conceptMasteryList.find((x) => x.id === selected) || conceptById[selected] || null
     : null;
-  const m = selected ? mastery[selected] ?? null : null;
+  const m = selected ? (mastery[selected] ?? null) : null;
   const related = c
     ? notes.filter(
         (n) =>
@@ -134,7 +136,8 @@ function GraphPage() {
           <div className="ink-card pointer-events-auto max-w-md p-8 text-center shadow-lg backdrop-blur-md">
             <h2 className="font-display text-2xl">Your knowledge space is empty</h2>
             <p className="mt-3 text-sm text-muted-foreground leading-relaxed">
-              Join a classroom and complete your first learning session to start building your knowledge graph.
+              Join a classroom and complete your first learning session to start building your
+              knowledge graph.
             </p>
             <Button asChild className="mt-6" size="sm">
               <Link to="/student/classrooms">Browse Classrooms</Link>
@@ -145,13 +148,21 @@ function GraphPage() {
         <div className="absolute left-4 top-4 z-20 w-[min(24rem,calc(100%-2rem))] md:left-8 md:top-8 pointer-events-auto">
           <div className="flex items-center gap-2">
             <div className="relative flex-1">
-              <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+              <Search
+                className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+                aria-hidden="true"
+              />
               <Input
                 aria-label="Search concepts"
                 placeholder="Search concepts..."
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
-                onKeyDown={(e) => { if (e.key === "Enter" && results[0]) { select(results[0].id); setQ(""); } }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && results[0]) {
+                    select(results[0].id);
+                    setQ("");
+                  }
+                }}
                 className="bg-background/90 pl-9 backdrop-blur"
                 role="combobox"
                 aria-expanded={results.length > 0}
@@ -173,11 +184,23 @@ function GraphPage() {
             </Button>
           </div>
           {results.length > 0 && (
-            <ul id="graph-results" role="listbox" className="mt-1 overflow-hidden rounded-md border border-border bg-popover">
+            <ul
+              id="graph-results"
+              role="listbox"
+              className="mt-1 overflow-hidden rounded-md border border-border bg-popover"
+            >
               {results.map((r) => (
                 <li key={r.id} role="option" aria-selected={false}>
-                  <button type="button" onClick={() => { select(r.id); setQ(""); }} className="flex w-full justify-between px-3 py-2 text-left text-sm hover:bg-accent">
-                    <span>{r.name}</span><span className="text-muted-foreground">{r.category}</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      select(r.id);
+                      setQ("");
+                    }}
+                    className="flex w-full justify-between px-3 py-2 text-left text-sm hover:bg-accent"
+                  >
+                    <span>{r.name}</span>
+                    <span className="text-muted-foreground">{r.category}</span>
                   </button>
                 </li>
               ))}
@@ -225,21 +248,27 @@ function GraphPage() {
                     <span className="size-2 rounded-full bg-foreground inline-block" />
                   </div>
                   <span className="font-medium text-foreground">Strong</span>
-                  <span className="font-mono text-[11px] text-muted-foreground text-right">≥ 75%</span>
+                  <span className="font-mono text-[11px] text-muted-foreground text-right">
+                    ≥ 75%
+                  </span>
 
                   {/* Row 2: Developing - Monochrome outlined ring/circle */}
                   <div className="flex items-center justify-center size-4" aria-hidden="true">
                     <span className="size-2.5 rounded-full border-[1.5px] border-foreground bg-transparent inline-block" />
                   </div>
                   <span className="font-medium text-foreground">Developing</span>
-                  <span className="font-mono text-[11px] text-muted-foreground text-right">45–74%</span>
+                  <span className="font-mono text-[11px] text-muted-foreground text-right">
+                    45–74%
+                  </span>
 
                   {/* Row 3: Needs review - Monochrome outlined square */}
                   <div className="flex items-center justify-center size-4" aria-hidden="true">
                     <span className="size-2.5 border-[1.5px] border-foreground/80 bg-transparent rounded-[1px] inline-block" />
                   </div>
                   <span className="font-medium text-foreground">Needs review</span>
-                  <span className="font-mono text-[11px] text-muted-foreground text-right">&lt; 45%</span>
+                  <span className="font-mono text-[11px] text-muted-foreground text-right">
+                    &lt; 45%
+                  </span>
 
                   {/* Row 4: Unassessed - Monochrome outlined diamond */}
                   <div className="flex items-center justify-center size-4" aria-hidden="true">
@@ -261,9 +290,21 @@ function GraphPage() {
       {/* Accessible list alternative */}
       {conceptMasteryList.length > 0 && (
         <details className="absolute bottom-4 left-4 z-20 max-w-xs rounded-md border border-border bg-background/90 p-2 text-sm backdrop-blur md:bottom-8 md:left-8">
-          <summary className="cursor-pointer text-muted-foreground">Browse all {conceptMasteryList.length} concepts</summary>
+          <summary className="cursor-pointer text-muted-foreground">
+            Browse {plural(conceptMasteryList.length, "concept")}
+          </summary>
           <ul className="mt-2 max-h-60 overflow-y-auto">
-            {conceptMasteryList.map((x) => <li key={x.id}><button type="button" className="w-full rounded px-2 py-1 text-left hover:bg-accent" onClick={() => select(x.id)}>{x.name}</button></li>)}
+            {conceptMasteryList.map((x) => (
+              <li key={x.id}>
+                <button
+                  type="button"
+                  className="w-full rounded px-2 py-1 text-left hover:bg-accent"
+                  onClick={() => select(x.id)}
+                >
+                  {x.name}
+                </button>
+              </li>
+            ))}
           </ul>
         </details>
       )}
@@ -273,17 +314,33 @@ function GraphPage() {
           <motion.aside
             key={c.id}
             aria-label={`${c.name} details`}
-            initial={{ opacity: 0, x: 24 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 24 }}
+            initial={{ opacity: 0, x: 24 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: 24 }}
             transition={{ type: "spring", stiffness: 260, damping: 30 }}
             className="absolute inset-x-2 bottom-2 z-30 max-h-[60%] overflow-y-auto rounded-lg border border-border bg-card/95 p-5 backdrop-blur md:inset-x-auto md:bottom-8 md:right-8 md:top-8 md:max-h-none md:w-96"
           >
             <div className="flex items-start justify-between">
-              <p className="text-xs uppercase tracking-[0.16em] text-muted-foreground">{c.category}</p>
-              <Button variant="ghost" size="icon" aria-label="Close concept details" onClick={() => select(null)}><X className="size-4" /></Button>
+              <p className="text-xs uppercase tracking-[0.16em] text-muted-foreground">
+                {c.category}
+              </p>
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label="Close concept details"
+                onClick={() => select(null)}
+              >
+                <X className="size-4" />
+              </Button>
             </div>
             <h2 className="text-3xl">{c.name}</h2>
-            <div className="mt-3 flex items-center gap-3"><StateBadge value={m} /><Trend value={c.trend} /></div>
-            <div className="mt-3"><MasteryBar value={m} label={c.name} /></div>
+            <div className="mt-3 flex items-center gap-3">
+              <StateBadge value={m} />
+              <Trend value={c.trend} directionOnly={!!user} />
+            </div>
+            <div className="mt-3">
+              <MasteryBar value={m} label={c.name} />
+            </div>
             <p className="mt-4 leading-7">{c.description}</p>
             <h3 className="mt-5 text-lg">Connected concepts</h3>
             <div className="mt-2 flex flex-wrap gap-1.5">
@@ -307,13 +364,37 @@ function GraphPage() {
             </div>
             <h3 className="mt-5 text-lg">Related notes</h3>
             {related.length ? (
-              <ul className="mt-1 space-y-1 text-sm">{related.map((n) => {
-                const sec = n.sections.find((s) => s.conceptId === c.id);
-                return <li key={n.id}><Link to="/student/notes/$id" params={{ id: n.id }} search={sec ? { section: sec.id } : {}} className="underline underline-offset-4">{n.title}{sec ? ` — ${sec.heading}` : ""}</Link></li>;
-              })}</ul>
-            ) : <p className="mt-1 text-sm text-muted-foreground">No notes published for this concept yet.</p>}
+              <ul className="mt-1 space-y-1 text-sm">
+                {related.map((n) => {
+                  const sec = n.sections.find((s) => s.conceptId === c.id);
+                  return (
+                    <li key={n.id}>
+                      <Link
+                        to="/student/notes/$id"
+                        params={{ id: n.id }}
+                        search={sec ? { section: sec.id } : {}}
+                        className="underline underline-offset-4"
+                      >
+                        {n.title}
+                        {sec ? ` — ${sec.heading}` : ""}
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <p className="mt-1 text-sm text-muted-foreground">
+                No notes published for this concept yet.
+              </p>
+            )}
             <div className="mt-5 flex flex-wrap gap-2">
-              {related[0] && <Button asChild variant="outline"><Link to="/student/notes/$id" params={{ id: related[0].id }}>Open notes</Link></Button>}
+              {related[0] && (
+                <Button asChild variant="outline">
+                  <Link to="/student/notes/$id" params={{ id: related[0].id }}>
+                    Open notes
+                  </Link>
+                </Button>
+              )}
               <PracticeButton conceptId={c.id} />
             </div>
           </motion.aside>

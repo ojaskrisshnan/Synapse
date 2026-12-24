@@ -13,6 +13,7 @@ import { Label } from "@/components/ui/label";
 export function JoinClass() {
   const queryClient = useQueryClient();
   const joinDemo = useDemo((s) => s.joinClass);
+  const isDemo = useDemo((s) => !s.user);
   const [code, setCode] = useState("");
   const [loading, setLoading] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -49,7 +50,9 @@ export function JoinClass() {
 
     // Demo Mode
     const r = joinDemo(code);
-    setMsg(r.ok ? { ok: true, text: `Enrolled in ${r.classroom.name}` } : { ok: false, text: r.reason });
+    setMsg(
+      r.ok ? { ok: true, text: `Enrolled in ${r.classroom.name}` } : { ok: false, text: r.reason },
+    );
     if (r.ok) {
       setCode("");
       toast.success(`Enrolled in ${r.classroom.name}`);
@@ -58,20 +61,30 @@ export function JoinClass() {
   };
 
   return (
-    <form
-      className="ink-card p-5"
-      onSubmit={handleSubmit}
-    >
+    <form className="ink-card p-5" onSubmit={handleSubmit}>
       <h2 className="text-xl">Join a class</h2>
-      <p className="mt-1 text-sm text-muted-foreground">Enter the six-character code from your teacher. Try <span className="font-mono">K9X2P4</span>.</p>
-      <div className="mt-4 flex gap-2">
-        <Label htmlFor="join-code" className="sr-only">Class code</Label>
+      <p className="mt-1 text-sm text-muted-foreground">
+        Enter the six-character code from your teacher.
+        {isDemo && (
+          <>
+            {" "}
+            Try <span className="font-mono">K9X2P4</span>.
+          </>
+        )}
+      </p>
+      <div className="mt-4 flex flex-wrap gap-2">
+        <Label htmlFor="join-code" className="sr-only">
+          Class code
+        </Label>
         <Input
           id="join-code"
           value={code}
-          onChange={(e) => { setCode(e.target.value.toUpperCase().slice(0, 6)); setMsg(null); }}
-          placeholder="K9X2P4"
-          className="font-mono tracking-[0.3em] uppercase"
+          onChange={(e) => {
+            setCode(e.target.value.replace(/\s/g, "").toUpperCase().slice(0, 6));
+            setMsg(null);
+          }}
+          placeholder="ABC123"
+          className="min-w-32 flex-1 font-mono tracking-[0.3em] uppercase"
           aria-invalid={msg?.ok === false}
           aria-describedby="join-msg"
           autoComplete="off"
@@ -90,13 +103,27 @@ export function JoinClass() {
       <div id="join-msg" aria-live="polite" className="min-h-6 pt-2 text-sm">
         <AnimatePresence mode="wait">
           {msg && (
-            <motion.p key={msg.text} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className={msg.ok ? "flex items-center gap-2 text-foreground" : "text-muted-foreground"}>
+            <motion.p
+              key={msg.text}
+              initial={{ opacity: 0, y: 4 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0 }}
+              className={
+                msg.ok ? "flex items-center gap-2 text-foreground" : "text-muted-foreground"
+              }
+            >
               {msg.ok && (
-                <motion.span initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ type: "spring", stiffness: 400, damping: 15 }} className="flex size-5 items-center justify-center rounded-full bg-foreground text-background">
+                <motion.span
+                  initial={{ scale: 0 }}
+                  animate={{ scale: 1 }}
+                  transition={{ type: "spring", stiffness: 400, damping: 15 }}
+                  className="flex size-5 items-center justify-center rounded-full bg-foreground text-background"
+                >
                   <Check className="size-3" aria-hidden="true" />
                 </motion.span>
               )}
-              {!msg.ok && <span aria-hidden="true">✕ </span>}{msg.text}
+              {!msg.ok && <span aria-hidden="true">✕ </span>}
+              {msg.text}
             </motion.p>
           )}
         </AnimatePresence>

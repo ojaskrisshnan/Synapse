@@ -4,7 +4,7 @@ export interface DeadlineInfo {
   formatted: string;
 }
 
-export function formatDeadline(due?: string, dueAt?: string): DeadlineInfo {
+export function formatDeadline(due?: string | null, dueAt?: string | null): DeadlineInfo {
   if (!dueAt) {
     const isOverdue = due?.toLowerCase().includes("overdue") ?? false;
     return {
@@ -80,6 +80,11 @@ export function formatDeadline(due?: string, dueAt?: string): DeadlineInfo {
   };
 }
 
+/** The day in the reader's own time zone, such as "Dec 25". */
+export function formatDay(iso: string): string {
+  return new Date(iso).toLocaleDateString([], { month: "short", day: "numeric" });
+}
+
 export function formatTimeAgo(dateStr: string): string {
   const d = new Date(dateStr);
   if (isNaN(d.getTime())) return "Recently";
@@ -96,5 +101,5 @@ export function formatTimeAgo(dateStr: string): string {
   if (diffDays === 1) return "Yesterday";
   if (diffDays < 7) return `${diffDays}d ago`;
 
-  return d.toLocaleDateString([], { month: "short", day: "numeric" });
+  return formatDay(dateStr);
 }

@@ -22,11 +22,11 @@ def _mock_extractor(monkeypatch):
         name = title.strip() or "Core Concept"
         return [ProposedConcept(name=name, summary=f"Summary of {name}.", relatedNames=[])]
 
-    monkeypatch.setattr("app.routers.notes.extract_concepts", mock_extract)
+    monkeypatch.setattr("app.workers.ai_worker.extract_concepts", mock_extract)
 
 
 @pytest.mark.asyncio
-async def test_notes_deadlines_notifications_e2e(client):
+async def test_notes_deadlines_notifications_e2e(client, ai_worker):
     import uuid
     uid = uuid.uuid4().hex[:6]
 

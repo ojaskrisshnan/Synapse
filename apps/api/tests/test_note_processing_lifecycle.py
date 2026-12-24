@@ -9,14 +9,15 @@ from app.llm.client import NimError
 @pytest.fixture(autouse=True)
 def _mock_extractor(monkeypatch):
     async def mock_extract(source_text: str, title: str = "", **kwargs):
+        await asyncio.sleep(0.3)  # long enough for the test to observe PROCESSING
         name = title.strip() or "Core Concept"
         return [ProposedConcept(name=name, summary=f"Summary of {name}.", relatedNames=[])]
 
-    monkeypatch.setattr("app.routers.notes.extract_concepts", mock_extract)
+    monkeypatch.setattr("app.workers.ai_worker.extract_concepts", mock_extract)
 
 
 @pytest.mark.asyncio
-async def test_normal_note_processing_lifecycle(client):
+async def test_normal_note_processing_lifecycle(client, ai_worker):
     import uuid
     uid = uuid.uuid4().hex[:6]
     # 1. Register teacher and create classroom
@@ -74,7 +75,7 @@ async def test_normal_note_processing_lifecycle(client):
 
 
 @pytest.mark.asyncio
-async def test_multiple_concurrent_notes_processing(client):
+async def test_multiple_concurrent_notes_processing(client, ai_worker):
     import uuid
     uid = uuid.uuid4().hex[:6]
     t_res = await client.post(
@@ -133,7 +134,7 @@ async def test_multiple_concurrent_notes_processing(client):
 
 
 @pytest.mark.asyncio
-async def test_extraction_failure_and_retry(client):
+async def test_extraction_failure_and_retry(client, ai_worker):
     import uuid
     uid = uuid.uuid4().hex[:6]
     t_res = await client.post(
@@ -150,7 +151,7 @@ async def test_extraction_failure_and_retry(client):
     class_id = c_res.json()["id"]
 
     # Mock extract_concepts to fail on first attempt
-    with patch("app.routers.notes.extract_concepts", side_effect=RuntimeError("AI API connection timed out")):
+    with patch("app.workers.ai_worker.extract_concepts", side_effect=RuntimeError("AI API connection timed out")):
         res = await client.post(
             "/notes",
             json={

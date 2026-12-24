@@ -25,11 +25,11 @@ def _mock_extractor(monkeypatch):
             ProposedConcept(name="B-Trees", summary="Summary of B-Trees.", relatedNames=[]),
         ]
 
-    monkeypatch.setattr("app.routers.notes.extract_concepts", mock_extract)
+    monkeypatch.setattr("app.workers.ai_worker.extract_concepts", mock_extract)
 
 
 @pytest.mark.asyncio
-async def test_audit_fixes_e2e(client):
+async def test_audit_fixes_e2e(client, ai_worker):
     uid = uuid.uuid4().hex[:6]
 
     # 1. Register Teacher A, Teacher B, and Student

@@ -1,9 +1,9 @@
 /**
  * Authentication API module for Synapse.
- * Supports teacher & student registration, login, profile check, and logout.
+ * Supports teacher & student registration, login, profile check, and account deletion.
  */
 
-import { apiFetch, clearToken, setToken } from "./client";
+import { apiFetch } from "./client";
 
 export type Role = "teacher" | "student";
 
@@ -17,7 +17,7 @@ export interface User {
 export interface AuthResponse {
   accessToken: string;
   tokenType: string;
-  user?: User;
+  user: User;
 }
 
 export interface RegisterPayload {
@@ -35,39 +35,27 @@ export interface LoginPayload {
 }
 
 export async function registerTeacher(payload: RegisterPayload): Promise<AuthResponse> {
-  const res = await apiFetch<AuthResponse>("/auth/register/teacher", {
+  return apiFetch<AuthResponse>("/auth/register/teacher", {
     method: "POST",
     body: JSON.stringify(payload),
     requiresAuth: false,
   });
-  if (res.accessToken) {
-    setToken(res.accessToken, Boolean(payload.rememberMe));
-  }
-  return res;
 }
 
 export async function registerStudent(payload: RegisterPayload): Promise<AuthResponse> {
-  const res = await apiFetch<AuthResponse>("/auth/register/student", {
+  return apiFetch<AuthResponse>("/auth/register/student", {
     method: "POST",
     body: JSON.stringify(payload),
     requiresAuth: false,
   });
-  if (res.accessToken) {
-    setToken(res.accessToken, Boolean(payload.rememberMe));
-  }
-  return res;
 }
 
 export async function login(payload: LoginPayload): Promise<AuthResponse> {
-  const res = await apiFetch<AuthResponse>("/auth/login", {
+  return apiFetch<AuthResponse>("/auth/login", {
     method: "POST",
     body: JSON.stringify(payload),
     requiresAuth: false,
   });
-  if (res.accessToken) {
-    setToken(res.accessToken, Boolean(payload.rememberMe));
-  }
-  return res;
 }
 
 export async function getMe(): Promise<User> {
@@ -77,16 +65,9 @@ export async function getMe(): Promise<User> {
   });
 }
 
-export function logout(): void {
-  clearToken();
-}
-
 export async function deleteAccount(): Promise<{ status: string; message: string }> {
-  const res = await apiFetch<{ status: string; message: string }>("/auth/me", {
+  return apiFetch<{ status: string; message: string }>("/auth/me", {
     method: "DELETE",
     requiresAuth: true,
   });
-  clearToken();
-  return res;
 }
-

@@ -46,7 +46,9 @@ export async function getClassroomStudents(classroomId: string): Promise<Enrolle
   return apiFetch<EnrolledStudent[]>(`/classrooms/${classroomId}/students`);
 }
 
-export async function leaveClassroom(classroomId: string): Promise<{ ok: boolean; message: string }> {
+export async function leaveClassroom(
+  classroomId: string,
+): Promise<{ ok: boolean; message: string }> {
   return apiFetch<{ ok: boolean; message: string }>(`/classrooms/${classroomId}/membership`, {
     method: "DELETE",
   });
@@ -76,12 +78,12 @@ export interface UpdateClassroomPayload {
   description?: string;
 }
 
-export async function updateClassroom(id: string, payload: UpdateClassroomPayload): Promise<Classroom> {
+export async function updateClassroom(
+  id: string,
+  payload: UpdateClassroomPayload,
+): Promise<Classroom> {
   return apiFetch<Classroom>(`/classrooms/${id}`, {
     method: "PATCH",
     body: JSON.stringify(payload),
   });
 }
-
-
-

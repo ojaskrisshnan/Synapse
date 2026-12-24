@@ -13,7 +13,7 @@ _redis_client: Optional[Redis] = None
 
 def get_redis_url() -> str:
     """Returns canonical REDIS_URL from environment or default local endpoint."""
-    return os.environ.get("REDIS_URL", "redis://localhost:6379/0")
+    return os.environ.get("REDIS_URL", "redis://127.0.0.1:6379/0")
 
 
 async def init_redis() -> Redis:

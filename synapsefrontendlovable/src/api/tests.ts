@@ -1,3 +1,4 @@
+import { formatDay } from "@/lib/deadlines";
 import { apiFetch } from "./client";
 import type { Question, Submission, Test } from "@/demo/data";
 import type { TestResult } from "@/stores/demo-store";
@@ -29,10 +30,7 @@ export async function createTest(payload: CreateTestPayload): Promise<Test> {
   });
 }
 
-export async function updateTestStatus(
-  id: string,
-  status: "published" | "draft",
-): Promise<Test> {
+export async function updateTestStatus(id: string, status: "published" | "draft"): Promise<Test> {
   return apiFetch<Test>(`/tests/${id}`, {
     method: "PATCH",
     body: JSON.stringify({ status }),
@@ -50,7 +48,11 @@ export async function submitTest(
 }
 
 export async function getSubmissions(): Promise<Submission[]> {
-  return apiFetch<Submission[]>("/submissions");
+  const list = await apiFetch<(Submission & { submittedAt?: string | null })[]>("/submissions");
+  return list.map(({ submittedAt, ...sub }) => ({
+    ...sub,
+    date: submittedAt ? formatDay(submittedAt) : sub.date,
+  }));
 }
 
 export interface GenerateQuestionsPayload {
@@ -66,4 +68,3 @@ export async function generateQuestions(payload: GenerateQuestionsPayload): Prom
     body: JSON.stringify(payload),
   });
 }
-

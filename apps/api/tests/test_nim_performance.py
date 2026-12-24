@@ -20,8 +20,16 @@ from app.llm.client import (
     close_nim_client,
     get_nim_client,
     init_nim_client,
+    set_llm_provider,
 )
+from app.llm.providers.nim import NIMProvider
 from app.main import app
+
+
+def _use_nim_http_client(http_client: httpx.AsyncClient) -> None:
+    provider = NIMProvider()
+    provider._client = http_client
+    set_llm_provider(provider)
 
 
 @pytest_asyncio.fixture
@@ -59,7 +67,8 @@ async def test_shared_client_reuse():
 @pytest.mark.asyncio
 async def test_client_shutdown():
     await close_nim_client()
-    c = await init_nim_client()
+    await init_nim_client()
+    c = get_nim_client()
     assert not c.is_closed
     await close_nim_client()
     assert c.is_closed
@@ -71,6 +80,19 @@ async def test_client_shutdown():
 async def test_concurrency_limit_bounded_to_3(monkeypatch):
     current_concurrency = 0
     max_concurrency_observed = 0
+    # Unrelated stems, so none is rejected as a near-duplicate of another
+    distinct_stems = [
+        "Why does a hash table resize?",
+        "Predict the output of merging two sorted lists.",
+        "Which failure explains a stalled thread pool?",
+        "Compare eager and lazy evaluation costs.",
+        "How many bits address 4 GB of memory?",
+        "Diagnose the missing index behind this slow query.",
+        "What invariant keeps a red-black tree balanced?",
+        "When should a cache entry be evicted?",
+        "Trace the stack after three recursive calls.",
+        "Explain how paging isolates processes.",
+    ]
 
     async def mock_call_nim(tier, messages, temperature, max_tokens):
         nonlocal current_concurrency, max_concurrency_observed
@@ -79,15 +101,16 @@ async def test_concurrency_limit_bounded_to_3(monkeypatch):
             max_concurrency_observed = current_concurrency
         await asyncio.sleep(0.05)
         current_concurrency -= 1
+        stem = distinct_stems.pop()
         return {
             "content": json.dumps({
                 "questionId": f"gen-{uuid.uuid4().hex[:6]}",
-                "stem": f"Stem {uuid.uuid4().hex[:8]} testing concurrency",
+                "stem": stem,
                 "options": [
-                    {"id": "a", "text": "Correct Option"},
-                    {"id": "b", "text": "Misconception 1"},
-                    {"id": "c", "text": "Misconception 2"},
-                    {"id": "d", "text": "Misconception 3"},
+                    {"id": "a", "text": f"Correct: {stem}"},
+                    {"id": "b", "text": f"Misconception 1: {stem}"},
+                    {"id": "c", "text": f"Misconception 2: {stem}"},
+                    {"id": "d", "text": f"Misconception 3: {stem}"},
                 ],
                 "correctOptionId": "a",
             }),
@@ -249,7 +272,7 @@ async def test_regeneration_receives_accepted_context(monkeypatch):
 
     async def mock_call_nim(tier, messages, temperature, max_tokens):
         msg = messages[-1]["content"]
-        if "PREVIOUSLY ACCEPTED QUESTION STEMS" in msg:
+        if "PREVIOUS QUESTIONS IN THIS TEST SESSION" in msg:
             received_previous_stems.append(msg)
 
         if "FlakyConcept" in msg and len(received_previous_stems) == 0:
@@ -329,8 +352,7 @@ async def test_nim_503_retry_with_backoff(monkeypatch):
 
     transport = httpx.MockTransport(mock_handler)
     client_mod_c = httpx.AsyncClient(transport=transport)
-    import app.llm.client as client_mod
-    monkeypatch.setattr(client_mod, "_nim_client", client_mod_c)
+    _use_nim_http_client(client_mod_c)
 
     res = await call_nim("main", [{"role": "user", "content": "hi"}], None, None, max_retries=2)
     assert res["content"] == "ok"
@@ -360,8 +382,7 @@ async def test_nim_429_retry_with_backoff(monkeypatch):
 
     transport = httpx.MockTransport(mock_handler)
     client_mod_c = httpx.AsyncClient(transport=transport)
-    import app.llm.client as client_mod
-    monkeypatch.setattr(client_mod, "_nim_client", client_mod_c)
+    _use_nim_http_client(client_mod_c)
 
     res = await call_nim("main", [{"role": "user", "content": "hi"}], None, None, max_retries=2)
     assert res["content"] == "ok 429 resolved"
@@ -383,8 +404,7 @@ async def test_permanent_error_fails_immediately_without_retry(monkeypatch):
 
     transport = httpx.MockTransport(mock_handler)
     client_mod_c = httpx.AsyncClient(transport=transport)
-    import app.llm.client as client_mod
-    monkeypatch.setattr(client_mod, "_nim_client", client_mod_c)
+    _use_nim_http_client(client_mod_c)
 
     with pytest.raises(NimError) as exc_info:
         await call_nim("main", [{"role": "user", "content": "hi"}], None, None, max_retries=2)

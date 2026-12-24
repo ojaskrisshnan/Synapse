@@ -17,6 +17,8 @@ import {
   type Submission,
 } from "@/demo/data";
 import { concepts } from "@/demo/concepts";
+import { conceptLabel } from "@/lib/concept-label";
+import { isCorrectAnswer } from "@/lib/grading";
 
 export type DemoRole = "teacher" | "student";
 export type Theme = "dark" | "light";
@@ -45,6 +47,8 @@ export interface TestResult {
   score: number;
   correct: string[];
   incorrect: string[];
+  /** Question ID to its answer; only the server sends this. */
+  correctAnswers?: Record<string, string>;
   masteryChanges: Record<string, number>;
   detailedMasteryChanges?: DetailedMasteryChange[];
   revisionConcepts?: RevisionConcept[];
@@ -96,8 +100,6 @@ const initial = () => ({
   results: {} as Record<string, TestResult>,
 });
 
-const norm = (s: string) => s.trim().toLowerCase().replace(/[^a-z0-9²|+]/g, "");
-
 export const useDemo = create<DemoState>()(
   persist(
     (set, get) => ({
@@ -130,12 +132,19 @@ export const useDemo = create<DemoState>()(
       toggleTheme: () => set({ theme: get().theme === "dark" ? "light" : "dark" }),
       joinClass: (code) => {
         const c = get().classrooms.find((x) => x.joinCode === code.trim().toUpperCase());
-        if (!c) return { ok: false, reason: "That code doesn't match any classroom. Check with your teacher." };
-        if (get().enrolled.includes(c.id)) return { ok: false, reason: `You're already enrolled in ${c.name}.` };
+        if (!c)
+          return {
+            ok: false,
+            reason: "That code doesn't match any classroom. Check with your teacher.",
+          };
+        if (get().enrolled.includes(c.id))
+          return { ok: false, reason: `You're already enrolled in ${c.name}.` };
         set({
           enrolled: [...get().enrolled, c.id],
           classrooms: get().classrooms.map((x) =>
-            x.id === c.id && !x.studentIds.includes(DEMO_STUDENT_ID) ? { ...x, studentIds: [...x.studentIds, DEMO_STUDENT_ID] } : x,
+            x.id === c.id && !x.studentIds.includes(DEMO_STUDENT_ID)
+              ? { ...x, studentIds: [...x.studentIds, DEMO_STUDENT_ID] }
+              : x,
           ),
         });
         return { ok: true, classroom: c };
@@ -144,7 +153,9 @@ export const useDemo = create<DemoState>()(
         set({
           enrolled: get().enrolled.filter((cId) => cId !== id),
           classrooms: get().classrooms.map((x) =>
-            x.id === id ? { ...x, studentIds: x.studentIds.filter((s) => s !== DEMO_STUDENT_ID) } : x,
+            x.id === id
+              ? { ...x, studentIds: x.studentIds.filter((s) => s !== DEMO_STUDENT_ID) }
+              : x,
           ),
         });
       },
@@ -155,7 +166,7 @@ export const useDemo = create<DemoState>()(
         const delta: Record<string, number> = {};
         const qStats: Record<string, { correct: number; total: number }> = {};
         for (const q of t.questions) {
-          const ok = norm(answers[q.id] ?? "") === norm(q.answer);
+          const ok = isCorrectAnswer(q, answers[q.id]);
           (ok ? correct : incorrect).push(q.id);
           delta[q.conceptId] = (delta[q.conceptId] ?? 0) + (ok ? 4 : -3);
           const st = qStats[q.conceptId] || { correct: 0, total: 0 };
@@ -171,7 +182,7 @@ export const useDemo = create<DemoState>()(
           const prev = mastery[k] ?? 50;
           const next = Math.max(0, Math.min(100, prev + d));
           mastery[k] = next;
-          const cName = conceptById[k]?.name || k.replace(/^c-/, "").replace(/-/g, " ");
+          const cName = conceptLabel(k);
           const st = qStats[k] || { correct: d > 0 ? 1 : 0, total: 1 };
           const pct = Math.round((st.correct / st.total) * 100);
 
@@ -191,7 +202,10 @@ export const useDemo = create<DemoState>()(
               conceptId: k,
               conceptName: cName,
               currentMastery: next,
-              reason: st.correct === 0 ? "Missed questions on recent assessment" : `Mastery (${next}%) below proficiency threshold`,
+              reason:
+                st.correct === 0
+                  ? "Missed questions on recent assessment"
+                  : `Mastery (${next}%) below proficiency threshold`,
               recentPerformance: `${st.correct}/${st.total} (${pct}%)`,
             });
           }
@@ -210,28 +224,44 @@ export const useDemo = create<DemoState>()(
         set({
           mastery,
           results: { ...get().results, [testId]: result },
-          submissions: [...get().submissions.filter((s) => !(s.testId === testId && s.studentId === DEMO_STUDENT_ID)), { testId, studentId: DEMO_STUDENT_ID, score, date: "Today" }],
+          submissions: [
+            ...get().submissions.filter(
+              (s) => !(s.testId === testId && s.studentId === DEMO_STUDENT_ID),
+            ),
+            { testId, studentId: DEMO_STUDENT_ID, score, date: "Today" },
+          ],
         });
         return result;
       },
       saveTest: (t) => set({ tests: [t, ...get().tests.filter((x) => x.id !== t.id)] }),
       addNote: (n) => set({ notes: [n, ...get().notes] }),
       deleteNote: (id) => set({ notes: get().notes.filter((x) => x.id !== id) }),
-      toggleNote: (id) => set({ notes: get().notes.map((n) => (n.id === id ? { ...n, published: !n.published } : n)) }),
+      toggleNote: (id) =>
+        set({
+          notes: get().notes.map((n) => (n.id === id ? { ...n, published: !n.published } : n)),
+        }),
       createClassroom: (name, subject) => {
-        const code = Array.from({ length: 6 }, () => "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[Math.floor(Math.random() * 32)]).join("");
+        const code = Array.from(
+          { length: 6 },
+          () => "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[Math.floor(Math.random() * 32)],
+        ).join("");
         const c: Classroom = {
-          id: `c-${Date.now()}`, name, subject, joinCode: code, teacherId: "t-raman", studentIds: [], conceptIds: [],
-          description: "A newly created classroom.", activity: [{ id: "new", who: "You", what: "created this classroom", when: "Just now" }],
+          id: `c-${Date.now()}`,
+          name,
+          subject,
+          joinCode: code,
+          teacherId: "t-raman",
+          studentIds: [],
+          conceptIds: [],
+          description: "A newly created classroom.",
+          activity: [{ id: "new", who: "You", what: "created this classroom", when: "Just now" }],
         };
         set({ classrooms: [...get().classrooms, c] });
         return c;
       },
       updateClassroomName: (id: string, name: string) => {
         set({
-          classrooms: get().classrooms.map((x) =>
-            x.id === id ? { ...x, name } : x
-          ),
+          classrooms: get().classrooms.map((x) => (x.id === id ? { ...x, name } : x)),
         });
       },
       reset: () => set({ ...initial() }),
@@ -265,4 +295,3 @@ export const useDemo = create<DemoState>()(
     },
   ),
 );
-

@@ -2,7 +2,7 @@ import json
 import re
 import uuid
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, ConfigDict, Field
@@ -24,7 +24,7 @@ from app.core.db import (
     get_db,
 )
 from app.core.rate_limit import extract_user_id, get_limit_config, rate_limit
-from app.core.security import require_teacher, require_user
+from app.core.security import require_student, require_teacher, require_user
 from app.curriculum.generation_memory import (
     add_test_generation_questions,
     get_test_generation_memory,
@@ -36,6 +36,7 @@ from app.curriculum.mcq_generation import (
     generate_mcq_for_concept,
     select_question_format,
 )
+from app.curriculum.text_match import is_correct_answer
 
 logger = logging.getLogger("synapse.tests")
 router = APIRouter(tags=["tests"])
@@ -54,16 +55,16 @@ class CreateTestRequest(BaseModel):
     title: str
     classroomId: str
     durationMin: int = 20
-    due: str | None = "Next Week"
+    due: str | None = None
     dueAt: str | datetime | None = None
-    status: str = "draft"  # "draft" | "published"
+    status: Literal["draft", "published"] = "draft"
     conceptIds: list[str] | None = None
     questions: list[dict[str, Any]]
 
 
 class UpdateTestStatusRequest(BaseModel):
     model_config = ConfigDict(extra="ignore")
-    status: str
+    status: Literal["draft", "published"]
 
 
 class SubmitTestRequest(BaseModel):
@@ -71,7 +72,12 @@ class SubmitTestRequest(BaseModel):
     answers: dict[str, str]
 
 
-def _format_test(t: TestRow) -> dict[str, Any]:
+# What a student may see of a question before submitting. Anything else, such as
+# "answer" or the worked result in "metadata", would give the answer away.
+_UNANSWERED_FIELDS = ("id", "type", "format", "prompt", "options", "conceptId")
+
+
+def _format_test(t: TestRow, *, hide_answers: bool = False) -> dict[str, Any]:
     try:
         concept_ids = json.loads(t.concept_ids) if t.concept_ids else []
     except Exception:
@@ -80,6 +86,8 @@ def _format_test(t: TestRow) -> dict[str, Any]:
         questions = json.loads(t.questions) if t.questions else []
     except Exception:
         questions = []
+    if hide_answers:
+        questions = [{k: q[k] for k in _UNANSWERED_FIELDS if k in q} for q in questions]
 
     now = datetime.now(timezone.utc)
     due_at_dt = None
@@ -103,8 +111,32 @@ def _format_test(t: TestRow) -> dict[str, Any]:
     }
 
 
-def _norm(s: str) -> str:
-    return re.sub(r"[^a-z0-9]", "", s.strip().lower())
+def _require_questions(status_: str, questions: list[Any]) -> None:
+    if status_ == "published" and not questions:
+        raise HTTPException(status_code=400, detail="Add at least one question before publishing this test.")
+
+
+async def _has_submitted(test_id: str, student_id: str, db: AsyncSession) -> bool:
+    query = select(SubmissionRow.id).where(
+        SubmissionRow.test_id == test_id, SubmissionRow.student_id == student_id
+    )
+    return await db.scalar(query.limit(1)) is not None
+
+
+async def _get_test_for_student(test_id: str, student_id: str, db: AsyncSession) -> TestRow:
+    """A published test in one of the student's classrooms; anything else is a 404 or 403."""
+    test = await db.scalar(select(TestRow).where(TestRow.id == test_id))
+    if not test or test.status != "published":
+        raise HTTPException(status_code=404, detail="Test not found")
+    enrolled = await db.scalar(
+        select(EnrollmentRow).where(
+            EnrollmentRow.classroom_id == test.classroom_id,
+            EnrollmentRow.student_id == student_id,
+        )
+    )
+    if not enrolled:
+        raise HTTPException(status_code=403, detail="Forbidden: You are not enrolled in this classroom")
+    return test
 
 
 @router.post(
@@ -208,7 +240,7 @@ async def generate_questions_for_test(
         # partial (50-75%): weight 3
         # unassessed: weight 4
         # strong (>75%): weight 1 (retained, never removed!)
-        weighted_concepts: list[ConceptRow] = []
+        weights: list[tuple[int, ConceptRow]] = []
         for c in concept_rows:
             vals = mastery_by_cid.get(c.id)
             if not vals:
@@ -221,9 +253,12 @@ async def generate_questions_for_test(
                     w = 3
                 else:
                     w = 1
-            weighted_concepts.extend([c] * w)
+            weights.append((w, c))
 
-        concepts_to_use = weighted_concepts if weighted_concepts else list(concept_rows)
+        # Go round the concepts once per point of weight, weakest first, so that a short
+        # test still covers several concepts instead of repeating the first one.
+        weights.sort(key=lambda pair: pair[0], reverse=True)
+        concepts_to_use = [c for turn in range(5) for w, c in weights if w > turn]
     else:
         concepts_to_use = (
             await db.scalars(
@@ -314,8 +349,12 @@ async def generate_questions_for_test(
             )
         )
 
+    class_concepts = await db.execute(
+        select(ConceptRow.name, ConceptRow.description).where(ConceptRow.classroom_id == req.classroomId)
+    )
     generated = await generate_mcq_batch_bounded(
         planned_slots,
+        other_concepts=[(name, description or "") for name, description in class_concepts],
         initial_previous_stems=previous_stems if previous_stems else None,
         existing_questions=previous_questions if previous_questions else None,
     )
@@ -344,6 +383,7 @@ async def create_test(
         raise HTTPException(status_code=404, detail="Classroom not found")
     if classroom.teacher_id != teacher_id:
         raise HTTPException(status_code=403, detail="Forbidden: You do not own this classroom")
+    _require_questions(req.status, req.questions)
 
     parsed_due_at = None
     if req.dueAt:
@@ -362,7 +402,7 @@ async def create_test(
         title=req.title.strip(),
         classroom_id=req.classroomId,
         duration_min=req.durationMin,
-        due=req.due or ("Upcoming"),
+        due=req.due or None,
         due_at=parsed_due_at,
         status=req.status,
         concept_ids=json.dumps(req.conceptIds or []),
@@ -433,7 +473,13 @@ async def list_tests(
         query = query.where(TestRow.classroom_id == classroomId)
 
     rows = (await db.scalars(query)).all()
-    return [_format_test(r) for r in rows]
+    if role == "teacher":
+        return [_format_test(r) for r in rows]
+
+    submitted = set(
+        (await db.scalars(select(SubmissionRow.test_id).where(SubmissionRow.student_id == user_id))).all()
+    )
+    return [_format_test(r, hide_answers=r.id not in submitted) for r in rows]
 
 
 @router.get("/tests/{test_id}")
@@ -442,31 +488,19 @@ async def get_test(
     token_payload: dict = Depends(require_user),
     db: AsyncSession = Depends(get_db),
 ):
+    user_id = token_payload.get("sub", "")
+    if token_payload.get("role", "teacher") != "teacher":
+        test = await _get_test_for_student(test_id, user_id, db)
+        return _format_test(test, hide_answers=not await _has_submitted(test_id, user_id, db))
+
     test = await db.scalar(select(TestRow).where(TestRow.id == test_id))
     if not test:
         raise HTTPException(status_code=404, detail="Test not found")
-
-    user_id = token_payload.get("sub", "")
-    role = token_payload.get("role", "teacher")
-
-    if role == "teacher":
-        classroom = await db.scalar(
-            select(ClassroomRow).where(ClassroomRow.id == test.classroom_id)
-        )
-        if not classroom or classroom.teacher_id != user_id:
-            raise HTTPException(status_code=403, detail="Forbidden: You do not own this test")
-    else:
-        if test.status != "published":
-            raise HTTPException(status_code=404, detail="Test not found")
-        enrolled = await db.scalar(
-            select(EnrollmentRow).where(
-                EnrollmentRow.classroom_id == test.classroom_id,
-                EnrollmentRow.student_id == user_id,
-            )
-        )
-        if not enrolled:
-            raise HTTPException(status_code=403, detail="Forbidden: You are not enrolled in this classroom")
-
+    classroom = await db.scalar(
+        select(ClassroomRow).where(ClassroomRow.id == test.classroom_id)
+    )
+    if not classroom or classroom.teacher_id != user_id:
+        raise HTTPException(status_code=403, detail="Forbidden: You do not own this test")
     return _format_test(test)
 
 
@@ -486,6 +520,7 @@ async def update_test_status(
     )
     if not classroom or classroom.teacher_id != teacher_id:
         raise HTTPException(status_code=403, detail="Forbidden: You do not own this test")
+    _require_questions(req.status, json.loads(test.questions or "[]"))
 
     was_published = test.status == "published"
     test.status = req.status
@@ -514,13 +549,10 @@ async def update_test_status(
 async def submit_test(
     test_id: str,
     req: SubmitTestRequest,
-    token_payload: dict = Depends(require_user),
+    student_id: str = Depends(require_student),
     db: AsyncSession = Depends(get_db),
 ):
-    student_id = token_payload.get("sub", "")
-    test = await db.scalar(select(TestRow).where(TestRow.id == test_id))
-    if not test:
-        raise HTTPException(status_code=404, detail="Test not found")
+    test = await _get_test_for_student(test_id, student_id, db)
 
     questions = json.loads(test.questions) if test.questions else []
     correct: list[str] = []
@@ -530,11 +562,9 @@ async def submit_test(
 
     for q in questions:
         qid = q.get("id", "")
-        expected = q.get("answer", "")
-        student_ans = req.answers.get(qid, "")
         cid = q.get("conceptId", "")
 
-        is_correct = _norm(student_ans) == _norm(expected)
+        is_correct = is_correct_answer(q, req.answers.get(qid, ""))
         if is_correct:
             correct.append(qid)
         else:
@@ -690,6 +720,7 @@ async def submit_test(
         "score": score,
         "correct": correct,
         "incorrect": incorrect,
+        "correctAnswers": {q.get("id", ""): q.get("answer", "") for q in questions},
         "masteryChanges": {c["conceptId"]: c["change"] for c in detailed_mastery_changes},
         "detailedMasteryChanges": detailed_mastery_changes,
         "revisionConcepts": revision_concepts,
@@ -721,14 +752,18 @@ async def list_submissions(
         ).all()
         rows = (
             await db.scalars(
-                select(SubmissionRow).where(SubmissionRow.test_id.in_(test_ids))
+                select(SubmissionRow)
+                .where(SubmissionRow.test_id.in_(test_ids))
+                .order_by(SubmissionRow.submitted_at.asc())
             )
         ).all()
     else:
         # Submissions by this student
         rows = (
             await db.scalars(
-                select(SubmissionRow).where(SubmissionRow.student_id == user_id)
+                select(SubmissionRow)
+                .where(SubmissionRow.student_id == user_id)
+                .order_by(SubmissionRow.submitted_at.asc())
             )
         ).all()
 
@@ -740,6 +775,7 @@ async def list_submissions(
             "score": r.score,
             "isLate": bool(getattr(r, "is_late", False)),
             "date": r.submitted_at.strftime("%b %d") if r.submitted_at else "Today",
+            "submittedAt": r.submitted_at.isoformat() if r.submitted_at else None,
         }
         for r in rows
     ]

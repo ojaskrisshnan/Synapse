@@ -22,7 +22,7 @@ def _fake_call_nim(*responses):
 
 async def test_generates_concepts_with_valid_cross_references(monkeypatch):
     fake, calls = _fake_call_nim(VALID_JSON)
-    monkeypatch.setattr("app.curriculum.tagging.call_nim", fake)
+    monkeypatch.setattr("app.curriculum.tagging.call_llm", fake)
 
     concepts = await generate_concepts("Photosynthesis and cellular respiration in plant biology")
     assert len(concepts) == 2
@@ -34,7 +34,7 @@ async def test_generates_concepts_with_valid_cross_references(monkeypatch):
 async def test_repairs_when_concept_references_itself(monkeypatch):
     bad = '{"concepts":[{"name":"A","summary":"s","relatedNames":["A"]}]}'
     fake, calls = _fake_call_nim(bad, VALID_JSON)
-    monkeypatch.setattr("app.curriculum.tagging.call_nim", fake)
+    monkeypatch.setattr("app.curriculum.tagging.call_llm", fake)
 
     concepts = await generate_concepts("some text")
     assert len(concepts) == 2
@@ -44,7 +44,7 @@ async def test_repairs_when_concept_references_itself(monkeypatch):
 async def test_repairs_when_related_name_is_unknown(monkeypatch):
     bad = '{"concepts":[{"name":"A","summary":"s","relatedNames":["Nonexistent Concept"]}]}'
     fake, calls = _fake_call_nim(bad, VALID_JSON)
-    monkeypatch.setattr("app.curriculum.tagging.call_nim", fake)
+    monkeypatch.setattr("app.curriculum.tagging.call_llm", fake)
 
     await generate_concepts("some text")
     assert "not one of the proposed concept names" in calls[1]["messages"][-1]["content"]
@@ -53,7 +53,7 @@ async def test_repairs_when_related_name_is_unknown(monkeypatch):
 async def test_rejects_empty_concept_list(monkeypatch):
     empty = '{"concepts":[]}'
     fake, calls = _fake_call_nim(empty, VALID_JSON)
-    monkeypatch.setattr("app.curriculum.tagging.call_nim", fake)
+    monkeypatch.setattr("app.curriculum.tagging.call_llm", fake)
 
     concepts = await generate_concepts("some text")
     assert len(concepts) == 2

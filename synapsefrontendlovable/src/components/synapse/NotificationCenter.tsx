@@ -13,12 +13,7 @@ import {
 import { formatTimeAgo } from "@/lib/deadlines";
 import type { NotificationItem } from "@/demo/data";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 export function NotificationCenter() {
   const [isOpen, setIsOpen] = useState(false);
@@ -151,7 +146,9 @@ export function NotificationCenter() {
                   <div className="mt-0.5">{getIcon(notif.type)}</div>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-baseline justify-between gap-2">
-                      <p className={`text-sm ${!notif.isRead ? "font-medium text-foreground" : "text-foreground/90"}`}>
+                      <p
+                        className={`text-sm ${!notif.isRead ? "font-medium text-foreground" : "text-foreground/90"}`}
+                      >
                         {notif.title}
                       </p>
                       <span className="text-[11px] text-muted-foreground shrink-0 font-mono">

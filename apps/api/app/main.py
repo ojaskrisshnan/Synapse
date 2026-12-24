@@ -1,17 +1,10 @@
+import os
 from contextlib import asynccontextmanager
-from pathlib import Path
 
-from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-# Load .env from apps/api or repo root
-root_env = Path(__file__).resolve().parents[3] / ".env"
-if root_env.exists():
-    load_dotenv(root_env)
-else:
-    load_dotenv()
-
+import app.core.config  # noqa: F401  (loads .env before the imports below read it)
 from app.core.db import init_db
 from app.core.redis import close_redis, init_redis
 from app.llm.client import close_llm_client, init_llm_client
@@ -35,6 +28,8 @@ app = FastAPI(title="Synapse API", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
+    # Where the web app is served from, separated by commas. Localhost is always allowed.
+    allow_origins=[o.strip().rstrip("/") for o in os.environ.get("CORS_ORIGINS", "").split(",") if o.strip()],
     allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1)(:[0-9]+)?$",
     allow_credentials=True,
     allow_methods=["*"],

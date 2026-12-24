@@ -4,12 +4,12 @@ import { useQueryClient } from "@tanstack/react-query";
 import { motion } from "framer-motion";
 import { ArrowRight, BookOpen, GraduationCap, Eye, EyeOff } from "lucide-react";
 import { toast } from "sonner";
-import { useDemo, type DemoRole } from "@/stores/demo-store";
+import { useDemo, type AuthUser, type DemoRole } from "@/stores/demo-store";
 import { Logo } from "@/components/synapse/AppShell";
-import { login, registerTeacher, registerStudent } from "@/api/auth";
+import { login, registerTeacher, registerStudent, type AuthResponse } from "@/api/auth";
 import {
+  clearRoleSession,
   getToken,
-  clearToken,
   getRoleToken,
   setRoleToken,
   getRoleUser,
@@ -38,7 +38,10 @@ export const Route = createFileRoute("/")({
       { title: "Synapse — Sign in or create an account" },
       { name: "description", content: "Sign in to Synapse as a teacher or a student." },
       { property: "og:title", content: "Synapse — Sign in or create an account" },
-      { property: "og:description", content: "An adaptive learning notebook with a 3D knowledge graph." },
+      {
+        property: "og:description",
+        content: "An adaptive learning notebook with a 3D knowledge graph.",
+      },
     ],
   }),
   component: RoleSelect,
@@ -47,18 +50,16 @@ export const Route = createFileRoute("/")({
 export function RoleSelect() {
   const queryClient = useQueryClient();
   const currentUser = useDemo((s) => s.user);
-  const currentRole = useDemo((s) => s.role);
   const setRole = useDemo((s) => s.setRole);
   const setUser = useDemo((s) => s.setUser);
   const navigate = useNavigate();
 
   // If user already has an active session (e.g. from Remember Me), automatically resume into portal
   useEffect(() => {
-    const token = getToken();
-    if (token && currentUser && currentRole) {
-      navigate({ to: currentRole === "teacher" ? "/teacher" : "/student", replace: true });
+    if (getToken() && currentUser) {
+      navigate({ to: currentUser.role === "teacher" ? "/teacher" : "/student", replace: true });
     }
-  }, [currentUser, currentRole, navigate]);
+  }, [currentUser, navigate]);
 
   const [dialogRole, setDialogRole] = useState<DemoRole | null>(null);
   const [activeTab, setActiveTab] = useState<"signin" | "register">("signin");
@@ -76,13 +77,13 @@ export function RoleSelect() {
   const openAuth = (role: DemoRole) => {
     // 1. Check if a remembered session exists for this specific role
     const roleToken = getRoleToken(role);
-    const roleUser = getRoleUser(role);
+    const roleUser = getRoleUser<AuthUser>(role);
 
     if (roleToken && roleUser && roleUser.role === role) {
       // Remembered! Directly redirect to the portal without asking for password!
       setActiveRole(role);
+      queryClient.clear();
       setUser(roleUser);
-      setRole(role);
       navigate({ to: role === "teacher" ? "/teacher" : "/student" });
       return;
     }
@@ -104,6 +105,25 @@ export function RoleSelect() {
     setRememberMe(isRemembered);
   };
 
+  /** Opens the portal the account belongs to, whichever of the two was clicked. */
+  const startSession = ({ user, accessToken }: AuthResponse, greeting: string) => {
+    const { role } = user;
+    setRoleToken(role, accessToken, rememberMe);
+    setRoleUser(role, user, rememberMe);
+    saveRememberMe(role, email.trim(), rememberMe);
+    setActiveRole(role);
+    queryClient.clear();
+    setUser(user);
+    setDialogRole(null);
+    toast.success(
+      greeting,
+      role === dialogRole
+        ? {}
+        : { description: `This is a ${role} account, so we opened the ${role} portal.` },
+    );
+    navigate({ to: role === "teacher" ? "/teacher" : "/student" });
+  };
+
   const handleSignIn = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!dialogRole) return;
@@ -113,29 +133,12 @@ export function RoleSelect() {
 
     try {
       const res = await login({ email: email.trim(), password, rememberMe });
-      if (res.user) {
-        const authUser = {
-          id: res.user.id,
-          name: res.user.name,
-          email: res.user.email,
-          role: res.user.role,
-        };
-        // Persist role-specific session and credentials
-        setRoleToken(dialogRole, res.accessToken, rememberMe);
-        setRoleUser(dialogRole, authUser, rememberMe);
-        saveRememberMe(dialogRole, email.trim(), rememberMe);
-        setActiveRole(dialogRole);
-        setUser(authUser);
-      }
-      setRole(dialogRole);
-      queryClient.clear();
-      toast.success(
+      startSession(
+        res,
         rememberMe
-          ? `Welcome back, ${res.user?.name || dialogRole}! Remembered on this device.`
-          : `Signed in successfully as ${res.user?.name || dialogRole}`
+          ? `Welcome back, ${res.user.name}! Remembered on this device.`
+          : `Signed in successfully as ${res.user.name}`,
       );
-      setDialogRole(null);
-      navigate({ to: dialogRole === "teacher" ? "/teacher" : "/student" });
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Failed to sign in";
       setError(msg);
@@ -155,33 +158,14 @@ export function RoleSelect() {
     try {
       const payload = { name: name.trim(), email: email.trim(), password, rememberMe };
       const res =
-        dialogRole === "teacher"
-          ? await registerTeacher(payload)
-          : await registerStudent(payload);
+        dialogRole === "teacher" ? await registerTeacher(payload) : await registerStudent(payload);
 
-      if (res.user) {
-        const authUser = {
-          id: res.user.id,
-          name: res.user.name,
-          email: res.user.email,
-          role: res.user.role,
-        };
-        // Persist role-specific session and credentials
-        setRoleToken(dialogRole, res.accessToken, rememberMe);
-        setRoleUser(dialogRole, authUser, rememberMe);
-        saveRememberMe(dialogRole, email.trim(), rememberMe);
-        setActiveRole(dialogRole);
-        setUser(authUser);
-      }
-      setRole(dialogRole);
-      queryClient.clear();
-      toast.success(
+      startSession(
+        res,
         rememberMe
-          ? `Account created! Welcome, ${res.user?.name || name} (remembered on this device).`
-          : `Account created! Welcome, ${res.user?.name || name}`
+          ? `Account created! Welcome, ${res.user.name} (remembered on this device).`
+          : `Account created! Welcome, ${res.user.name}`,
       );
-      setDialogRole(null);
-      navigate({ to: dialogRole === "teacher" ? "/teacher" : "/student" });
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Registration failed";
       setError(msg);
@@ -201,14 +185,25 @@ export function RoleSelect() {
 
   return (
     <main className="relative z-10 mx-auto flex min-h-screen max-w-5xl flex-col justify-center px-6 py-16">
-      <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6 }}>
-        <div className="mb-10 flex items-center gap-3"><Logo className="size-11" /><span className="font-display text-2xl">Synapse</span></div>
-        <p className="text-xs uppercase tracking-[0.2em] text-muted-foreground">Adaptive learning · Demo edition</p>
+      <motion.div
+        initial={{ opacity: 0, y: 8 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.6 }}
+      >
+        <div className="mb-10 flex items-center gap-3">
+          <Logo className="size-11" />
+          <span className="font-display text-2xl">Synapse</span>
+        </div>
+        <p className="text-xs uppercase tracking-[0.2em] text-muted-foreground">
+          Adaptive learning · Demo edition
+        </p>
         <h1 className="mt-4 max-w-3xl text-4xl leading-tight md:text-6xl">
-          A quiet notebook that learns <em className="italic text-muted-foreground">how you learn.</em>
+          A quiet notebook that learns{" "}
+          <em className="italic text-muted-foreground">how you learn.</em>
         </h1>
         <p className="mt-6 max-w-xl text-lg text-muted-foreground">
-          Classrooms, tests and tailored revision — mapped onto a living, three-dimensional graph of everything you know.
+          Classrooms, tests and tailored revision — mapped onto a living, three-dimensional graph of
+          everything you know.
         </p>
       </motion.div>
 
@@ -229,12 +224,16 @@ export function RoleSelect() {
       {currentUser && (
         <div className="mt-8 rounded-lg border border-primary/30 bg-primary/5 p-4 text-center">
           <p className="text-sm">
-            Signed in as <strong className="font-semibold text-foreground">{currentUser.name}</strong> ({currentUser.email})
+            Signed in as{" "}
+            <strong className="font-semibold text-foreground">{currentUser.name}</strong> (
+            {currentUser.email})
           </p>
           <div className="mt-3 flex justify-center gap-3">
             <Button
               size="sm"
-              onClick={() => navigate({ to: currentUser.role === "teacher" ? "/teacher" : "/student" })}
+              onClick={() =>
+                navigate({ to: currentUser.role === "teacher" ? "/teacher" : "/student" })
+              }
             >
               Continue to {currentUser.role === "teacher" ? "Teacher Portal" : "Student Portal"} →
             </Button>
@@ -242,9 +241,8 @@ export function RoleSelect() {
               variant="outline"
               size="sm"
               onClick={() => {
-                useDemo.getState().setUser(null);
-                setRole(null);
-                clearToken();
+                clearRoleSession(currentUser.role);
+                setUser(null);
               }}
             >
               Sign out
@@ -300,9 +298,7 @@ export function RoleSelect() {
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder={
-                      dialogRole === "teacher"
-                        ? "teacher@university.edu"
-                        : "student@college.edu"
+                      dialogRole === "teacher" ? "teacher@university.edu" : "student@college.edu"
                     }
                     autoComplete="username"
                   />
@@ -327,7 +323,11 @@ export function RoleSelect() {
                       className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
                       aria-label={showSignInPassword ? "Hide password" : "Show password"}
                     >
-                      {showSignInPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+                      {showSignInPassword ? (
+                        <EyeOff className="size-4" />
+                      ) : (
+                        <Eye className="size-4" />
+                      )}
                     </button>
                   </div>
                 </div>
@@ -377,11 +377,7 @@ export function RoleSelect() {
                     required
                     value={name}
                     onChange={(e) => setName(e.target.value)}
-                    placeholder={
-                      dialogRole === "teacher"
-                        ? "e.g. Dr. Jane Doe"
-                        : "e.g. Alex Smith"
-                    }
+                    placeholder={dialogRole === "teacher" ? "e.g. Dr. Jane Doe" : "e.g. Alex Smith"}
                   />
                 </div>
                 <div className="space-y-2">
@@ -393,9 +389,7 @@ export function RoleSelect() {
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder={
-                      dialogRole === "teacher"
-                        ? "teacher@university.edu"
-                        : "student@college.edu"
+                      dialogRole === "teacher" ? "teacher@university.edu" : "student@college.edu"
                     }
                     autoComplete="email"
                   />
@@ -421,7 +415,11 @@ export function RoleSelect() {
                       className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
                       aria-label={showRegisterPassword ? "Hide password" : "Show password"}
                     >
-                      {showRegisterPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+                      {showRegisterPassword ? (
+                        <EyeOff className="size-4" />
+                      ) : (
+                        <Eye className="size-4" />
+                      )}
                     </button>
                   </div>
                 </div>

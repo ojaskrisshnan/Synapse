@@ -187,3 +187,24 @@ async def test_teacher_account_deletion(client):
     )
     assert login_after.status_code == 401
 
+
+async def test_shared_display_name_never_blocks_email_login(client):
+    accounts = {"twin1@college.edu": "first-password", "twin2@college.edu": "second-password"}
+    for email, password in accounts.items():
+        r = await client.post("/auth/register/student", json={"name": "Sam Lee", "email": email, "password": password})
+        assert r.status_code == 201
+
+    for email, password in accounts.items():
+        r = await client.post("/auth/login", json={"email": email, "password": password})
+        assert r.status_code == 200
+        assert r.json()["user"]["email"] == email
+
+    # The name is ambiguous, so it identifies neither account
+    r = await client.post("/auth/login", json={"username": "Sam Lee", "password": "first-password"})
+    assert r.status_code == 401
+
+
+async def test_login_by_unique_display_name(client):
+    await client.post("/auth/register/student", json={"name": "Only One", "email": "one@college.edu", "password": "password123"})
+    r = await client.post("/auth/login", json={"username": "Only One", "password": "password123"})
+    assert r.status_code == 200

@@ -22,7 +22,7 @@ from app.core.db import (
     get_db,
 )
 from app.core.rate_limit import extract_user_id, get_limit_config, rate_limit
-from app.core.security import require_teacher, require_user
+from app.core.security import require_student, require_teacher, require_user
 from app.curriculum.concept_service import format_concept_row
 
 router = APIRouter(
@@ -350,10 +350,9 @@ async def update_classroom(
 @router.post("/join")
 async def join_classroom(
     req: JoinClassroomRequest,
-    token_payload: dict = Depends(require_user),
+    student_id: str = Depends(require_student),
     db: AsyncSession = Depends(get_db),
 ):
-    student_id = token_payload.get("sub", "")
     code = req.joinCode.strip().upper()
 
     classroom = await db.scalar(select(ClassroomRow).where(ClassroomRow.join_code == code))

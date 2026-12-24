@@ -1,9 +1,29 @@
-import { QueryClient } from "@tanstack/react-query";
+import { QueryCache, QueryClient } from "@tanstack/react-query";
 import { createRouter } from "@tanstack/react-router";
+import { toast } from "sonner";
+import type { ApiError } from "@/api/client";
 import { routeTree } from "./routeTree.gen";
 
 export const getRouter = () => {
   const queryClient = new QueryClient({
+    queryCache: new QueryCache({
+      // Pages show missing data as "none yet", so say so when it is only missing because loading failed.
+      // An expired session, a missing item and the classrooms have messages of their own.
+      onError: (error, query) => {
+        const { status } = error as Partial<ApiError>;
+        if (query.state.data !== undefined || query.meta?.["showsOwnError"]) return;
+        if (status === 401 || status === 404) return;
+        toast.error("Some of this page couldn't be loaded", {
+          id: "loading-failed",
+          description: error.message,
+          action: {
+            label: "Try again",
+            onClick: () =>
+              queryClient.refetchQueries({ predicate: (q) => q.state.status === "error" }),
+          },
+        });
+      },
+    }),
     defaultOptions: {
       queries: {
         staleTime: 0,
@@ -26,6 +46,7 @@ export const getRouter = () => {
     routeTree,
     context: { queryClient },
     scrollRestoration: true,
+    notFoundMode: "root", // the 404 page is defined there
     defaultPreloadStaleTime: 0,
   });
 

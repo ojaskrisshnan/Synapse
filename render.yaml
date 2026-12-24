@@ -1,0 +1,72 @@
+# Render blueprint: see "Deploy" in README.md.
+services:
+  - type: web
+    name: synapse-api
+    runtime: python
+    plan: free
+    rootDir: apps/api
+    buildCommand: pip install .
+    # Free plans have no background workers or pre-deploy step, so both run here.
+    startCommand: >-
+      python -m alembic upgrade head &&
+      (python -m app.workers.ai_worker &
+      exec python -m uvicorn app.main:app --host 0.0.0.0 --port $PORT)
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.13.3
+      - key: DATABASE_URL
+        fromDatabase:
+          name: synapse-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: synapse-redis
+          property: connectionString
+      - key: JWT_SECRET
+        generateValue: true
+      - key: SYNAPSE_CLIENT_SECRET
+        generateValue: true
+      - key: CORS_ORIGINS
+        fromService:
+          type: web
+          name: synapse-web
+          envVarKey: RENDER_EXTERNAL_URL
+      - key: TRUST_PROXY_HEADERS
+        value: "true"
+      - key: LLM_PROVIDER
+        value: nim
+
+  - type: web
+    name: synapse-web
+    runtime: node
+    plan: free
+    rootDir: synapsefrontendlovable
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: node .output/server/index.mjs
+    envVars:
+      - key: NODE_VERSION
+        value: 22.15.0
+      - key: NITRO_PRESET
+        value: node-server
+      - key: VITE_API_BASE_URL
+        fromService:
+          type: web
+          name: synapse-api
+          envVarKey: RENDER_EXTERNAL_URL
+      - key: SYNAPSE_CLIENT_SECRET
+        fromService:
+          type: web
+          name: synapse-api
+          envVarKey: SYNAPSE_CLIENT_SECRET
+
+  - type: keyvalue
+    name: synapse-redis
+    plan: free
+    ipAllowList: []
+
+databases:
+  - name: synapse-db
+    plan: free
+    ipAllowList: []

@@ -3,11 +3,10 @@
  * Connects to the backend REST API with smooth fallback to the demo store.
  */
 import { useMemo } from "react";
-import { useQuery, type QueryClient } from "@tanstack/react-query";
+import { useIsFetching, useQuery, type QueryClient } from "@tanstack/react-query";
 import { useDemo } from "@/stores/demo-store";
 import { getToken } from "@/api/client";
 import {
-  getAnalyticsSummary as apiGetAnalyticsSummary,
   getStudentMastery as apiGetStudentMastery,
   getTeacherAnalyticsDashboard as apiGetTeacherAnalyticsDashboard,
   type TeacherAnalyticsDashboard,
@@ -54,11 +53,13 @@ import {
   tailoredReasons,
   type Classroom,
   type Note,
+  type Student,
   type Test,
   type Submission,
   type NotificationItem,
 } from "@/demo/data";
 import { concepts, conceptById, masteryState } from "@/demo/concepts";
+import { conceptLabel } from "@/lib/concept-label";
 
 export const queryKeys = {
   classrooms: (userId?: string) => ["classrooms", userId] as const,
@@ -68,7 +69,6 @@ export const queryKeys = {
   note: (id: string) => ["note", id] as const,
   tests: (classroomId?: string) => ["tests", classroomId] as const,
   submissions: () => ["submissions"] as const,
-  analyticsSummary: () => ["analytics-summary"] as const,
   studentMastery: () => ["student-mastery"] as const,
   studentConcepts: (userId?: string) => ["student-concepts", userId] as const,
   classroomConcepts: (classroomId?: string) => ["classroom-concepts", classroomId] as const,
@@ -121,7 +121,6 @@ export const invalidateQueries = {
       queryClient.invalidateQueries({ queryKey: ["tests"] }),
       queryClient.invalidateQueries({ queryKey: ["submissions"] }),
       queryClient.invalidateQueries({ queryKey: ["student-mastery"] }),
-      queryClient.invalidateQueries({ queryKey: ["analytics-summary"] }),
       queryClient.invalidateQueries({ queryKey: ["classroom-concepts"] }),
       queryClient.invalidateQueries({ queryKey: ["student-concepts"] }),
       queryClient.invalidateQueries({ queryKey: ["teacher-analytics-dashboard"] }),
@@ -182,7 +181,6 @@ export const invalidateQueries = {
       queryClient.invalidateQueries({ queryKey: ["student-mastery"] }),
       queryClient.invalidateQueries({ queryKey: ["tests"] }),
       queryClient.invalidateQueries({ queryKey: ["classrooms"] }),
-      queryClient.invalidateQueries({ queryKey: ["analytics-summary"] }),
       queryClient.invalidateQueries({ queryKey: ["student-concepts"] }),
       queryClient.invalidateQueries({ queryKey: ["teacher-analytics-dashboard"] }),
       queryClient.invalidateQueries({ queryKey: queryKeys.notifications() }),
@@ -200,7 +198,7 @@ export const invalidateQueries = {
 export const useTeacher = () => {
   const user = useDemo((s) => s.user);
   if (user && user.role === "teacher") {
-    return { id: user.id, name: user.name, department: "Computer Science & Mathematics" };
+    return { id: user.id, name: user.name, department: "" };
   }
   return teacher;
 };
@@ -235,18 +233,42 @@ export const useCurrentStudent = () => {
 
 export const getStudent = (id: string) => students.find((s) => s.id === id);
 
+export function useClassroomsQuery() {
+  const user = useDemo((s) => s.user);
+  return useQuery({
+    queryKey: queryKeys.classrooms(user?.id),
+    queryFn: apiGetClassrooms,
+    enabled: !!getToken(),
+    meta: { showsOwnError: true }, // in AppShell
+  });
+}
+
+const PAGE_DATA = [
+  "classroom-students",
+  "notes",
+  "tests",
+  "submissions",
+  "student-mastery",
+  "student-concepts",
+];
+
+/** True while the open page is still waiting for data that it would otherwise report as "none yet". */
+export function usePageLoading(): boolean {
+  return (
+    useIsFetching({
+      predicate: ({ state, queryKey: [name, scope] }) =>
+        state.status === "pending" &&
+        (PAGE_DATA.includes(String(name)) || (name === "teacher-analytics-dashboard" && !scope)),
+    }) > 0
+  );
+}
+
 export function useClassrooms(): Classroom[] {
   const demoClasses = useDemo((s) => s.classrooms);
   const user = useDemo((s) => s.user);
-  const token = getToken();
+  const { data: serverClasses } = useClassroomsQuery();
 
-  const { data: serverClasses } = useQuery({
-    queryKey: queryKeys.classrooms(user?.id),
-    queryFn: apiGetClassrooms,
-    enabled: !!token,
-  });
-
-  if (user || token) {
+  if (user || getToken()) {
     return serverClasses ?? [];
   }
   return demoClasses;
@@ -348,16 +370,21 @@ export function useTests(classroomId?: string): Test[] {
     enabled: !!token,
   });
 
-  const tests = user || token ? (serverTests ?? []) : demoTests;
-  return useMemo(
-    () => (classroomId ? tests.filter((t) => t.classroomId === classroomId) : tests),
-    [tests, classroomId],
-  );
+  const signedIn = !!(user || token);
+  return useMemo(() => {
+    const tests = signedIn ? (serverTests ?? []) : demoTests;
+    return classroomId ? tests.filter((t) => t.classroomId === classroomId) : tests;
+  }, [signedIn, serverTests, demoTests, classroomId]);
 }
 
-export function useTest(id: string): Test | undefined {
+export function useTest(id: string): { test: Test | undefined; isLoading: boolean } {
   const tests = useTests();
-  return tests.find((t) => t.id === id);
+  const { isLoading } = useQuery({
+    queryKey: queryKeys.tests(undefined),
+    queryFn: () => apiGetTests(),
+    enabled: !!getToken(),
+  });
+  return { test: tests.find((t) => t.id === id), isLoading };
 }
 
 export function useSubmissions(): Submission[] {
@@ -372,16 +399,6 @@ export function useSubmissions(): Submission[] {
   });
 
   return user || token ? (serverSubs ?? []) : demoSubs;
-}
-
-export function useAnalyticsSummary() {
-  const token = getToken();
-  const user = useDemo((s) => s.user);
-  return useQuery({
-    queryKey: queryKeys.analyticsSummary(),
-    queryFn: apiGetAnalyticsSummary,
-    enabled: !!token && user?.role === "teacher",
-  });
 }
 
 export function useTeacherAnalyticsDashboard(classroomId?: string) {
@@ -422,6 +439,16 @@ export function useClassroomConcepts(classroomId?: string) {
     queryFn: () => (classroomId ? apiGetClassroomConcepts(classroomId) : Promise.resolve([])),
     enabled: !!token && !!classroomId,
   });
+}
+
+/** Looks up names of the concepts in the signed-in user's classrooms; guesses from the ID if there is none. */
+export function useConceptNames(): (id: string) => string {
+  const { data: enrolled } = useStudentConcepts();
+  const { data: dashboard } = useTeacherAnalyticsDashboard();
+  return useMemo(() => {
+    const names = new Map((enrolled ?? dashboard?.concepts ?? []).map((c) => [c.id, c.name]));
+    return (id) => names.get(id) ?? conceptLabel(id);
+  }, [enrolled, dashboard]);
 }
 
 export function useStudentClassrooms(): Classroom[] {
@@ -500,11 +527,7 @@ export function useMastery() {
             relatedConceptIds: [],
           });
         } else {
-          const prettyName = id
-            .replace(/^c-/, "")
-            .replace(/-[a-f0-9]{4,8}$/, "")
-            .replace(/-/g, " ")
-            .replace(/\b\w/g, (l) => l.toUpperCase());
+          const prettyName = conceptLabel(id);
           conceptMap.set(id, {
             id,
             name: prettyName,
@@ -522,8 +545,14 @@ export function useMastery() {
 
     return Array.from(conceptMap.values()).map((c) => {
       const val = serverMastery?.[c.id]?.mastery ?? null;
-      const trendStr = serverMastery?.[c.id]?.trend;
-      const trend = trendStr === "improving" ? 4 : trendStr === "new_gap" ? -3 : 0;
+      // The server stores the direction of the last change, not its size
+      const direction = serverMastery?.[c.id]?.trend;
+      const trend =
+        direction === "improving"
+          ? 1
+          : direction === "new_gap" || direction === "still_weak"
+            ? -1
+            : 0;
       return {
         id: c.id,
         name: c.name,
@@ -538,10 +567,11 @@ export function useMastery() {
   }, [user, classes, tests, notes, serverMastery, serverConcepts, demoMastery]);
 }
 
-export function useOverallMastery() {
+/** Null until a concept has been assessed. */
+export function useOverallMastery(): number | null {
   const m = useMastery();
   const assessed = m.filter((c) => c.mastery != null);
-  if (assessed.length === 0) return 0;
+  if (assessed.length === 0) return null;
   return Math.round(assessed.reduce((a, c) => a + (c.mastery ?? 0), 0) / assessed.length);
 }
 
@@ -552,10 +582,16 @@ export function useStudentTests() {
   return useMemo(() => {
     const ids = classes.map((c) => c.id);
     const mine = tests.filter((t) => t.status === "published" && ids.includes(t.classroomId));
-    const done = new Map(subs.map((s) => [s.testId, s]));
+    // Submissions come oldest first: the newest attempt counts, and the last test taken is listed last
+    const done = new Map(subs.map((sub, order) => [sub.testId, { sub, order }]));
     return {
       upcoming: mine.filter((t) => !done.has(t.id)),
-      completed: mine.filter((t) => done.has(t.id)).map((t) => ({ test: t, sub: done.get(t.id)! })),
+      completed: mine
+        .flatMap((test) => {
+          const last = done.get(test.id);
+          return last ? [{ test, ...last }] : [];
+        })
+        .sort((a, b) => a.order - b.order),
     };
   }, [classes, tests, subs]);
 }
@@ -566,6 +602,7 @@ export function useScoreHistory() {
   return useMemo(() => {
     if (user) {
       return completed.map((c) => ({
+        id: c.test.id,
         label: c.test.title,
         date: c.sub.date,
         score: c.sub.score,
@@ -573,8 +610,8 @@ export function useScoreHistory() {
     }
     const extra = completed
       .filter((c) => !arjunHistory.some((h) => h.label === c.test.title))
-      .map((c) => ({ label: c.test.title, date: c.sub.date, score: c.sub.score }));
-    return [...arjunHistory, ...extra];
+      .map((c) => ({ id: c.test.id, label: c.test.title, date: c.sub.date, score: c.sub.score }));
+    return [...arjunHistory.map((h) => ({ id: h.label, ...h })), ...extra];
   }, [completed, user]);
 }
 
@@ -589,8 +626,12 @@ export function useRecommendations() {
         .map((c) => ({
           concept: c,
           ...(tailoredReasons[c.id] ?? {
-            why: `Your mastery of ${c.name} is ${c.mastery}% — below the class average.`,
-            points: [c.description, "Revisit the worked examples in your class notes.", "Attempt two practice questions before your next test."],
+            why: `Your mastery of ${c.name} is ${c.mastery}%, below the 55% review threshold.`,
+            points: [
+              c.description,
+              "Revisit the worked examples in your class notes.",
+              "Attempt two practice questions before your next test.",
+            ],
             example: "",
           }),
         })),
@@ -605,6 +646,16 @@ export function classAverageMastery(studentIds: string[]) {
 }
 
 export const studentsIn = (ids: string[]) => students.filter((s) => ids.includes(s.id));
+
+/** Demo mode has no per-concept results, so derive stable sample numbers. Never used for real students. */
+export function demoConceptMastery(s: Student, cid: string) {
+  const base = conceptById[cid]?.mastery ?? 60;
+  const seed = ([...(s.id + cid)].reduce((a, ch) => a + ch.charCodeAt(0), 0) % 21) - 10;
+  const v = Math.round(
+    (base + s.mastery) / 2 + seed + (cid === s.strongest ? 20 : 0) - (cid === s.weakest ? 20 : 0),
+  );
+  return Math.max(10, Math.min(98, v));
+}
 
 export function useNotifications() {
   const token = getToken();

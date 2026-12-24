@@ -13,6 +13,7 @@ import {
   apiRetryNote,
   invalidateQueries,
 } from "@/services/synapse";
+import { plural } from "@/lib/plural";
 import { concepts } from "@/demo/concepts";
 import { ConceptChip, Empty } from "./ui";
 import { MarkdownContent } from "./MarkdownContent";
@@ -39,13 +40,28 @@ import {
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import type { Note } from "@/demo/data";
 
-/** Naive local "concept extraction": match concept names in the text. */
+/** Demo mode only: match demo concept names in the text. The server extracts concepts for real notes. */
 function extract(text: string) {
   const t = text.toLowerCase();
-  return concepts.filter((c) => t.includes(c.name.toLowerCase()) || t.includes(c.id.replace(/-/g, " "))).map((c) => c.id).slice(0, 6);
+  return concepts
+    .filter((c) => t.includes(c.name.toLowerCase()) || t.includes(c.id.replace(/-/g, " ")))
+    .map((c) => c.id)
+    .slice(0, 6);
+}
+
+/** Demo mode only: the first line that is plain text, not a heading, list or code. */
+function firstLine(text: string) {
+  const line = text.split("\n").find((l) => /^\s*[\p{L}\p{N}]/u.test(l)) ?? "";
+  return line.length > 140 ? `${line.slice(0, 139)}…` : line;
 }
 
 export function NotesManager({ classroomId }: { classroomId?: string }) {
@@ -59,10 +75,10 @@ export function NotesManager({ classroomId }: { classroomId?: string }) {
   const [uploadOpen, setUploadOpen] = useState(false);
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
-  const [cls, setCls] = useState(classroomId ?? classes[0]?.id ?? "dsa");
+  const [cls, setCls] = useState(classroomId ?? "");
   const [uploadTitle, setUploadTitle] = useState("");
   const [uploadContent, setUploadContent] = useState("");
-  const [uploadCls, setUploadCls] = useState(classroomId ?? classes[0]?.id ?? "");
+  const [uploadCls, setUploadCls] = useState(classroomId ?? "");
   const [uploadPublishNow, setUploadPublishNow] = useState(true);
   const [uploadedFileName, setUploadedFileName] = useState("");
   const [isReadingFile, setIsReadingFile] = useState(false);
@@ -71,7 +87,12 @@ export function NotesManager({ classroomId }: { classroomId?: string }) {
   const [isDeleting, setIsDeleting] = useState(false);
   const [publishNow, setPublishNow] = useState(true);
 
-  const create = async (t: string, b: string, classId: string, publishImmediately: boolean = true) => {
+  const create = async (
+    t: string,
+    b: string,
+    classId: string,
+    publishImmediately: boolean = true,
+  ) => {
     const token = getToken();
     if (token) {
       try {
@@ -80,12 +101,16 @@ export function NotesManager({ classroomId }: { classroomId?: string }) {
           classroomId: classId,
           content: b,
           published: publishImmediately,
-          summary: b.slice(0, 140),
         });
         await invalidateQueries.noteSaved(queryClient);
         const count = created.conceptIds?.length || 0;
         toast.success(publishImmediately ? `“${t}” published` : `“${t}” added as draft`, {
-          description: created.status === "PROCESSING" ? "AI extracting concepts in background…" : count ? `${count} concept${count > 1 ? "s" : ""} extracted` : "Note saved",
+          description:
+            created.status === "PROCESSING"
+              ? "AI extracting concepts in background…"
+              : count
+                ? `${count} concept${count > 1 ? "s" : ""} extracted`
+                : "Note saved",
         });
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : "Failed to create note";
@@ -102,13 +127,15 @@ export function NotesManager({ classroomId }: { classroomId?: string }) {
         published: publishImmediately,
         status: "READY" as const,
         updated: "Today",
-        summary: b.slice(0, 140) || "",
+        summary: firstLine(b),
         content: b,
         sections: [{ id: "s1", heading: "Overview", body: b, conceptId: ids[0] }],
       };
       add(newNote);
       toast(publishImmediately ? `“${t}” published` : `“${t}” added as draft`, {
-        description: ids.length ? `${ids.length} concepts extracted` : "No concepts detected yet",
+        description: ids.length
+          ? `${plural(ids.length, "concept")} extracted`
+          : "No concepts detected yet",
       });
     }
   };
@@ -169,20 +196,27 @@ export function NotesManager({ classroomId }: { classroomId?: string }) {
   return (
     <div>
       <div className="mb-4 flex flex-wrap gap-2">
-        <Button onClick={() => setOpen(true)}><Plus className="size-4" aria-hidden="true" /> Create note</Button>
-        <Button variant="outline" onClick={() => {
-          setUploadCls(classroomId ?? classes[0]?.id ?? "");
-          setUploadOpen(true);
-        }}>
+        <Button onClick={() => setOpen(true)}>
+          <Plus className="size-4" aria-hidden="true" /> Create note
+        </Button>
+        <Button
+          variant="outline"
+          onClick={() => {
+            setUploadCls(classroomId ?? classes[0]?.id ?? "");
+            setUploadOpen(true);
+          }}
+        >
           <Upload className="size-4" aria-hidden="true" /> Upload file
         </Button>
       </div>
-      {notes.length === 0 ? <Empty>No notes yet — create or upload your first one.</Empty> : (
+      {notes.length === 0 ? (
+        <Empty>No notes yet — create or upload your first one.</Empty>
+      ) : (
         <ul className="grid gap-3 md:grid-cols-2">
           {notes.map((n) => (
-            <li key={n.id} className="ink-card ink-hover p-4">
-              <div className="flex items-start justify-between gap-3">
-                <div>
+            <li key={n.id} className="ink-card ink-hover min-w-0 p-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0 break-words">
                   <div className="flex items-center gap-2">
                     <h3 className="text-lg">{n.title}</h3>
                     {n.status === "PROCESSING" && (
@@ -204,12 +238,18 @@ export function NotesManager({ classroomId }: { classroomId?: string }) {
                       </span>
                     )}
                   </div>
-                  <p className="text-xs text-muted-foreground">{classes.find((c) => c.id === n.classroomId)?.name} · Updated {n.updated}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {classes.find((c) => c.id === n.classroomId)?.name} · Updated {n.updated}
+                  </p>
                 </div>
                 <div className="flex items-center gap-3">
                   <label className="flex items-center gap-2 text-xs text-muted-foreground">
                     {n.published ? "Published" : "Draft"}
-                    <Switch checked={n.published} onCheckedChange={() => handleToggle(n.id, n.published)} aria-label={`${n.published ? "Unpublish" : "Publish"} ${n.title}`} />
+                    <Switch
+                      checked={n.published}
+                      onCheckedChange={() => handleToggle(n.id, n.published)}
+                      aria-label={`${n.published ? "Unpublish" : "Publish"} ${n.title}`}
+                    />
                   </label>
                   <Button
                     variant="outline"
@@ -235,7 +275,9 @@ export function NotesManager({ classroomId }: { classroomId?: string }) {
                 </div>
               </div>
               <p className="mt-2 text-sm text-muted-foreground">{n.summary}</p>
-              <p className="mt-3 text-xs uppercase tracking-[0.12em] text-muted-foreground">Extracted concepts</p>
+              <p className="mt-3 text-xs uppercase tracking-[0.12em] text-muted-foreground">
+                Extracted concepts
+              </p>
               {n.status === "PROCESSING" ? (
                 <div className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
                   <Loader2 className="size-3 animate-spin text-primary" />
@@ -273,7 +315,10 @@ export function NotesManager({ classroomId }: { classroomId?: string }) {
           <AlertDialogHeader>
             <AlertDialogTitle>Delete note</AlertDialogTitle>
             <AlertDialogDescription>
-              Are you sure you want to delete <span className="font-medium text-foreground">“{deletingNote?.title}”</span>? This will remove the note from the classroom and reconcile derived curriculum concepts. This action cannot be undone.
+              Are you sure you want to delete{" "}
+              <span className="font-medium text-foreground">“{deletingNote?.title}”</span>? This
+              will remove the note from the classroom and reconcile derived curriculum concepts.
+              This action cannot be undone.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -315,7 +360,10 @@ export function NotesManager({ classroomId }: { classroomId?: string }) {
           <div className="flex-1 overflow-y-auto pr-1 space-y-6 my-2 text-sm leading-relaxed">
             {viewingNote?.sections && viewingNote.sections.length > 0 ? (
               viewingNote.sections.map((section, idx) => (
-                <div key={section.id || idx} className="space-y-2 border-b border-border/40 pb-5 last:border-b-0">
+                <div
+                  key={section.id || idx}
+                  className="space-y-2 border-b border-border/40 pb-5 last:border-b-0"
+                >
                   {section.heading && (
                     <h3 className="font-medium text-base text-foreground tracking-tight">
                       {section.heading}
@@ -349,49 +397,92 @@ export function NotesManager({ classroomId }: { classroomId?: string }) {
 
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="sm:max-w-lg">
-          <form onSubmit={(e) => {
-            e.preventDefault();
-            if (!title.trim()) return;
-            const targetCls = cls || classroomId || classes[0]?.id;
-            if (!targetCls) {
-              toast.error("Please create a classroom first.");
-              return;
-            }
-            create(title.trim(), body, targetCls, publishNow);
-            setOpen(false);
-            setTitle("");
-            setBody("");
-            setPublishNow(true);
-          }}>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!title.trim()) return;
+              const targetCls = cls || classroomId || classes[0]?.id;
+              if (!targetCls) {
+                toast.error("Please create a classroom first.");
+                return;
+              }
+              create(title.trim(), body, targetCls, publishNow);
+              setOpen(false);
+              setTitle("");
+              setBody("");
+              setPublishNow(true);
+            }}
+          >
             <DialogHeader>
               <DialogTitle className="font-display text-2xl font-normal">Create note</DialogTitle>
-              <DialogDescription>Concepts mentioned in the text are extracted automatically.</DialogDescription>
+              <DialogDescription>
+                Concepts mentioned in the text are extracted automatically.
+              </DialogDescription>
             </DialogHeader>
             <div className="my-5 space-y-4">
               {!classroomId && (
                 <div className="space-y-2">
                   <Label htmlFor="ncls">Classroom</Label>
                   {classes.length === 0 ? (
-                    <p className="text-xs text-destructive">No classrooms found. Please create a classroom first.</p>
+                    <p className="text-xs text-destructive">
+                      No classrooms found. Please create a classroom first.
+                    </p>
                   ) : (
-                    <Select value={cls || classes[0]?.id} onValueChange={setCls}>
-                      <SelectTrigger id="ncls"><SelectValue placeholder="Select a classroom" /></SelectTrigger>
-                      <SelectContent>{classes.map((c) => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}</SelectContent>
+                    <Select value={cls || classes[0]?.id || ""} onValueChange={setCls}>
+                      <SelectTrigger id="ncls">
+                        <SelectValue placeholder="Select a classroom" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {classes.map((c) => (
+                          <SelectItem key={c.id} value={c.id}>
+                            {c.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
                     </Select>
                   )}
                 </div>
               )}
-              <div className="space-y-2"><Label htmlFor="ntitle">Title</Label><Input id="ntitle" required value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Heaps and Priority Queues" /></div>
-              <div className="space-y-2"><Label htmlFor="nbody">Content</Label><Textarea id="nbody" rows={6} value={body} onChange={(e) => setBody(e.target.value)} placeholder="A heap is a complete binary tree…" /></div>
+              <div className="space-y-2">
+                <Label htmlFor="ntitle">Title</Label>
+                <Input
+                  id="ntitle"
+                  required
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  placeholder="e.g. Heaps and Priority Queues"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="nbody">Content</Label>
+                <Textarea
+                  id="nbody"
+                  rows={6}
+                  value={body}
+                  onChange={(e) => setBody(e.target.value)}
+                  placeholder="A heap is a complete binary tree…"
+                />
+              </div>
               <div className="flex items-center justify-between rounded-lg border p-3">
                 <div className="space-y-0.5">
-                  <Label htmlFor="publish-toggle" className="text-sm font-medium">Publish immediately</Label>
-                  <p className="text-xs text-muted-foreground">Make this note visible to enrolled students right away.</p>
+                  <Label htmlFor="publish-toggle" className="text-sm font-medium">
+                    Publish immediately
+                  </Label>
+                  <p className="text-xs text-muted-foreground">
+                    Make this note visible to enrolled students right away.
+                  </p>
                 </div>
                 <Switch id="publish-toggle" checked={publishNow} onCheckedChange={setPublishNow} />
               </div>
-              {extract(`${title} ${body}`).length > 0 && (
-                <div aria-live="polite"><p className="text-xs text-muted-foreground">Detected concepts</p><div className="mt-1 flex flex-wrap gap-1.5">{extract(`${title} ${body}`).map((id) => <ConceptChip key={id} id={id} to="none" />)}</div></div>
+              {!getToken() && extract(`${title} ${body}`).length > 0 && (
+                <div aria-live="polite">
+                  <p className="text-xs text-muted-foreground">Detected concepts</p>
+                  <div className="mt-1 flex flex-wrap gap-1.5">
+                    {extract(`${title} ${body}`).map((id) => (
+                      <ConceptChip key={id} id={id} to="none" />
+                    ))}
+                  </div>
+                </div>
               )}
             </div>
             <DialogFooter>
@@ -405,32 +496,37 @@ export function NotesManager({ classroomId }: { classroomId?: string }) {
 
       <Dialog open={uploadOpen} onOpenChange={setUploadOpen}>
         <DialogContent className="sm:max-w-lg">
-          <form onSubmit={(e) => {
-            e.preventDefault();
-            const targetCls = uploadCls || classroomId || classes[0]?.id;
-            if (!targetCls) {
-              toast.error("Please select a target classroom.");
-              return;
-            }
-            if (!uploadTitle.trim()) {
-              toast.error("Please provide a note title.");
-              return;
-            }
-            if (!uploadContent.trim()) {
-              toast.error("File content is empty or unreadable.");
-              return;
-            }
-            create(uploadTitle.trim(), uploadContent, targetCls, uploadPublishNow);
-            setUploadOpen(false);
-            setUploadTitle("");
-            setUploadContent("");
-            setUploadedFileName("");
-            setUploadPublishNow(true);
-          }}>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const targetCls = uploadCls || classroomId || classes[0]?.id;
+              if (!targetCls) {
+                toast.error("Please select a target classroom.");
+                return;
+              }
+              if (!uploadTitle.trim()) {
+                toast.error("Please provide a note title.");
+                return;
+              }
+              if (!uploadContent.trim()) {
+                toast.error("File content is empty or unreadable.");
+                return;
+              }
+              create(uploadTitle.trim(), uploadContent, targetCls, uploadPublishNow);
+              setUploadOpen(false);
+              setUploadTitle("");
+              setUploadContent("");
+              setUploadedFileName("");
+              setUploadPublishNow(true);
+            }}
+          >
             <DialogHeader>
-              <DialogTitle className="font-display text-2xl font-normal">Upload note document</DialogTitle>
+              <DialogTitle className="font-display text-2xl font-normal">
+                Upload note document
+              </DialogTitle>
               <DialogDescription>
-                Select a target classroom and upload a Markdown or text file. Concepts are extracted automatically.
+                Select a target classroom and upload a Markdown or text file. Concepts are extracted
+                automatically.
               </DialogDescription>
             </DialogHeader>
             <div className="my-5 space-y-4">
@@ -438,13 +534,19 @@ export function NotesManager({ classroomId }: { classroomId?: string }) {
                 <div className="space-y-2">
                   <Label htmlFor="ucls">Target Classroom (Required)</Label>
                   {classes.length === 0 ? (
-                    <p className="text-xs text-destructive">No classrooms found. Please create a classroom first.</p>
+                    <p className="text-xs text-destructive">
+                      No classrooms found. Please create a classroom first.
+                    </p>
                   ) : (
-                    <Select value={uploadCls || classes[0]?.id} onValueChange={setUploadCls}>
-                      <SelectTrigger id="ucls"><SelectValue placeholder="Select a classroom" /></SelectTrigger>
+                    <Select value={uploadCls || classes[0]?.id || ""} onValueChange={setUploadCls}>
+                      <SelectTrigger id="ucls">
+                        <SelectValue placeholder="Select a classroom" />
+                      </SelectTrigger>
                       <SelectContent>
                         {classes.map((c) => (
-                          <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>
+                          <SelectItem key={c.id} value={c.id}>
+                            {c.name}
+                          </SelectItem>
                         ))}
                       </SelectContent>
                     </Select>
@@ -481,7 +583,8 @@ export function NotesManager({ classroomId }: { classroomId?: string }) {
                 />
                 {uploadedFileName && (
                   <p className="text-xs text-muted-foreground font-mono">
-                    Loaded: {uploadedFileName} ({Math.round(uploadContent.length / 1024 * 10) / 10} KB)
+                    Loaded: {uploadedFileName} (
+                    {Math.round((uploadContent.length / 1024) * 10) / 10} KB)
                   </p>
                 )}
               </div>
@@ -499,10 +602,18 @@ export function NotesManager({ classroomId }: { classroomId?: string }) {
 
               <div className="flex items-center justify-between rounded-lg border p-3">
                 <div className="space-y-0.5">
-                  <Label htmlFor="upload-publish-toggle" className="text-sm font-medium">Publish immediately</Label>
-                  <p className="text-xs text-muted-foreground">Make this note visible to enrolled students right away.</p>
+                  <Label htmlFor="upload-publish-toggle" className="text-sm font-medium">
+                    Publish immediately
+                  </Label>
+                  <p className="text-xs text-muted-foreground">
+                    Make this note visible to enrolled students right away.
+                  </p>
                 </div>
-                <Switch id="upload-publish-toggle" checked={uploadPublishNow} onCheckedChange={setUploadPublishNow} />
+                <Switch
+                  id="upload-publish-toggle"
+                  checked={uploadPublishNow}
+                  onCheckedChange={setUploadPublishNow}
+                />
               </div>
             </div>
             <DialogFooter>

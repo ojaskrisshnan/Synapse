@@ -21,14 +21,12 @@ import {
   X,
 } from "lucide-react";
 import { meta } from "@/lib/meta";
+import { plural } from "@/lib/plural";
 import { cn } from "@/lib/utils";
 import { PageHeader, Section, MasteryBar, Stat, Empty } from "@/components/synapse/ui";
-import {
-  useClassrooms,
-  useTeacherAnalyticsDashboard,
-} from "@/services/synapse";
+import { useClassrooms, useTeacherAnalyticsDashboard } from "@/services/synapse";
 import { getToken } from "@/api/client";
-import { formatTimeAgo } from "@/lib/deadlines";
+import { formatDeadline, formatTimeAgo } from "@/lib/deadlines";
 import type {
   TeacherConceptMetric,
   TeacherStudentSupportMetric,
@@ -62,7 +60,7 @@ import {
 
 export const Route = createFileRoute("/teacher/analytics")({
   validateSearch: (search: Record<string, unknown>) => ({
-    classroom: typeof search.classroom === "string" ? search.classroom : undefined,
+    classroom: typeof search["classroom"] === "string" ? search["classroom"] : undefined,
   }),
   head: () =>
     meta(
@@ -135,9 +133,7 @@ function Analytics() {
   // 2. Needs Your Attention items
   const strugglingConcepts = useMemo(() => {
     if (!dashboard?.concepts) return [];
-    return dashboard.concepts
-      .filter((c) => c.avgMastery != null && c.avgMastery < 55)
-      .slice(0, 6);
+    return dashboard.concepts.filter((c) => c.avgMastery != null && c.avgMastery < 55).slice(0, 6);
   }, [dashboard]);
 
   const studentsNeedingSupport = useMemo(() => {
@@ -206,6 +202,15 @@ function Analytics() {
         </div>
       )}
 
+      {!token && (
+        <div className="mt-6">
+          <Empty>
+            Analytics are worked out from your students' test results, so demo mode has none to
+            show. Sign in as a teacher to see your own.
+          </Empty>
+        </div>
+      )}
+
       {isError && (
         <div className="rounded-lg border border-border bg-muted/30 p-6 text-center text-sm text-foreground my-6">
           <p className="font-medium">Failed to load analytics dashboard data.</p>
@@ -225,16 +230,8 @@ function Analytics() {
                 value={studentCount}
                 hint={`${activeStudentCount} active with assessments`}
               />
-              <Stat
-                label="Avg. Mastery"
-                value={avgMasteryStr}
-                hint="Across assessed concepts"
-              />
-              <Stat
-                label="Assessment Completion"
-                value={completionPrimary}
-                hint={completionHint}
-              />
+              <Stat label="Avg. Mastery" value={avgMasteryStr} hint="Across assessed concepts" />
+              <Stat label="Assessment Completion" value={completionPrimary} hint={completionHint} />
               <Stat
                 label="Concepts Needing Attention"
                 value={weakConceptCount}
@@ -277,22 +274,19 @@ function Analytics() {
                           <button
                             type="button"
                             onClick={() => setSelectedConcept(c)}
-                            className="group flex w-full items-center justify-between py-3 text-left transition-colors hover:bg-muted/40 px-2 rounded-md"
+                            className="group flex w-full flex-wrap items-center gap-x-4 gap-y-2 py-3 text-left transition-colors hover:bg-muted/40 px-2 rounded-md"
                           >
-                            <div className="flex-1 pr-4 min-w-0">
-                              <p className="font-medium text-sm truncate group-hover:underline">
-                                {c.name}
-                              </p>
-                              <div className="flex items-center gap-2 text-xs text-muted-foreground mt-0.5">
-                                <span>{c.classroomName || c.category}</span>
-                                <span>·</span>
+                            <div className="min-w-44 flex-1">
+                              <p className="font-medium text-sm group-hover:underline">{c.name}</p>
+                              <p className="text-xs text-muted-foreground mt-0.5">
+                                {c.classroomName || c.category} ·{" "}
                                 <span className="text-foreground font-medium">
-                                  {c.strugglingCount} students struggling
+                                  {plural(c.strugglingCount, "student")} struggling
                                 </span>
-                              </div>
+                              </p>
                             </div>
-                            <div className="flex items-center gap-3 shrink-0">
-                              <div className="w-24 hidden sm:block">
+                            <div className="flex items-center gap-3">
+                              <div className="w-28">
                                 <MasteryBar value={c.avgMastery} label={c.name} />
                               </div>
                               <TrendBadge trendCounts={c.trendCounts} />
@@ -333,27 +327,23 @@ function Analytics() {
                           <button
                             type="button"
                             onClick={() => setSelectedStudent(s)}
-                            className="group flex w-full items-center justify-between py-3 text-left transition-colors hover:bg-muted/40 px-2 rounded-md"
+                            className="group flex w-full flex-wrap items-center gap-x-4 gap-y-2 py-3 text-left transition-colors hover:bg-muted/40 px-2 rounded-md"
                           >
-                            <div className="flex-1 pr-4 min-w-0">
-                              <p className="font-medium text-sm truncate group-hover:underline">
-                                {s.name}
-                              </p>
-                              <div className="flex items-center gap-2 text-xs text-muted-foreground mt-0.5">
-                                <span>{s.classroomName || "Enrolled"}</span>
-                                <span>·</span>
-                                <span className="font-mono text-foreground font-medium">
-                                  {s.weakConceptCount} weak concept
-                                  {s.weakConceptCount === 1 ? "" : "s"}
+                            <div className="min-w-44 flex-1">
+                              <p className="font-medium text-sm group-hover:underline">{s.name}</p>
+                              <p className="text-xs text-muted-foreground mt-0.5">
+                                {s.classroomName || "Enrolled"} ·{" "}
+                                <span className="text-foreground font-medium">
+                                  {plural(s.weakConceptCount, "weak concept")}
                                 </span>
-                              </div>
+                              </p>
                             </div>
-                            <div className="flex items-center gap-3 shrink-0">
-                              <div className="w-24 hidden sm:block">
+                            <div className="flex items-center gap-3">
+                              <div className="w-28">
                                 <MasteryBar value={s.avgMastery} label={s.name} />
                               </div>
                               <Badge variant="secondary" className="text-xs font-mono tabular-nums">
-                                {s.testsCompleted} test{s.testsCompleted === 1 ? "" : "s"}
+                                {plural(s.testsCompleted, "test")}
                               </Badge>
                               <ChevronRight className="size-4 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
                             </div>
@@ -377,12 +367,13 @@ function Analytics() {
             title="Concept Health"
             action={
               <span className="text-xs text-muted-foreground">
-                {dashboard.concepts.length} course concepts total
+                {plural(dashboard.concepts.length, "course concept")} total
               </span>
             }
           >
             <p className="text-sm text-muted-foreground mb-4">
-              Comprehensive curriculum status showing class mastery, student distributions, and learning trajectories.
+              Comprehensive curriculum status showing class mastery, student distributions, and
+              learning trajectories.
             </p>
 
             {dashboard.concepts.length === 0 ? (
@@ -408,10 +399,10 @@ function Analytics() {
                         (c.avgMastery != null && c.avgMastery >= 75
                           ? "Strong"
                           : c.avgMastery != null && c.avgMastery >= 55
-                          ? "Developing"
-                          : c.avgMastery != null
-                          ? "Needs Attention"
-                          : "Unassessed");
+                            ? "Developing"
+                            : c.avgMastery != null
+                              ? "Needs Attention"
+                              : "Unassessed");
 
                       return (
                         <TableRow
@@ -419,9 +410,7 @@ function Analytics() {
                           className="cursor-pointer hover:bg-muted/50"
                           onClick={() => setSelectedConcept(c)}
                         >
-                          <TableCell className="font-medium text-foreground">
-                            {c.name}
-                          </TableCell>
+                          <TableCell className="font-medium text-foreground">{c.name}</TableCell>
                           <TableCell className="text-muted-foreground text-xs">
                             {c.classroomName || c.category}
                           </TableCell>
@@ -469,7 +458,8 @@ function Analytics() {
             }
           >
             <p className="text-sm text-muted-foreground mb-4">
-              Real test submission volumes, score distributions, and question-level performance breakdowns.
+              Real test submission volumes, score distributions, and question-level performance
+              breakdowns.
             </p>
 
             {!dashboard.tests || dashboard.tests.length === 0 ? (
@@ -497,9 +487,7 @@ function Analytics() {
                         className="cursor-pointer hover:bg-muted/50"
                         onClick={() => setSelectedTest(t)}
                       >
-                        <TableCell className="font-medium text-foreground">
-                          {t.title}
-                        </TableCell>
+                        <TableCell className="font-medium text-foreground">{t.title}</TableCell>
                         <TableCell className="text-xs text-muted-foreground">
                           {t.classroomName}
                         </TableCell>
@@ -565,7 +553,8 @@ function Analytics() {
           {!classroomId && dashboard.classrooms.length > 0 && (
             <Section title="Classroom Performance Overview">
               <p className="text-sm text-muted-foreground mb-4">
-                Comparative metrics across your classrooms. Click any classroom to scope analytics or view class details.
+                Comparative metrics across your classrooms. Click any classroom to scope analytics
+                or view class details.
               </p>
               <div className="overflow-x-auto">
                 <Table>
@@ -584,12 +573,8 @@ function Analytics() {
                   <TableBody>
                     {dashboard.classrooms.map((c) => (
                       <TableRow key={c.id}>
-                        <TableCell className="font-medium text-foreground">
-                          {c.name}
-                        </TableCell>
-                        <TableCell className="text-xs text-muted-foreground">
-                          {c.subject}
-                        </TableCell>
+                        <TableCell className="font-medium text-foreground">{c.name}</TableCell>
+                        <TableCell className="text-xs text-muted-foreground">{c.subject}</TableCell>
                         <TableCell className="text-center tabular-nums text-xs">
                           {c.studentCount}
                         </TableCell>
@@ -706,9 +691,7 @@ function Analytics() {
                     <p className="text-xs text-muted-foreground uppercase tracking-wider">
                       Assessed Students
                     </p>
-                    <p className="text-2xl font-display mt-1">
-                      {selectedConcept.studentCount}
-                    </p>
+                    <p className="text-2xl font-display mt-1">{selectedConcept.studentCount}</p>
                   </div>
                   <div className="ink-card p-3">
                     <p className="text-xs text-muted-foreground uppercase tracking-wider font-medium">
@@ -737,19 +720,25 @@ function Analytics() {
                     <span className="flex items-center gap-1.5 text-foreground">
                       <TrendingUp className="size-4 text-muted-foreground" /> Improving:{" "}
                       <strong className="font-mono">
-                        {selectedConcept.improvingCount ?? selectedConcept.trendCounts?.improving ?? 0}
+                        {selectedConcept.improvingCount ??
+                          selectedConcept.trendCounts?.["improving"] ??
+                          0}
                       </strong>
                     </span>
                     <span className="flex items-center gap-1.5 text-muted-foreground">
                       <Minus className="size-4" /> Still weak:{" "}
                       <strong className="font-mono">
-                        {selectedConcept.stillWeakCount ?? selectedConcept.trendCounts?.still_weak ?? 0}
+                        {selectedConcept.stillWeakCount ??
+                          selectedConcept.trendCounts?.["still_weak"] ??
+                          0}
                       </strong>
                     </span>
                     <span className="flex items-center gap-1.5 text-foreground">
                       <AlertTriangle className="size-4 text-muted-foreground" /> New gap:{" "}
                       <strong className="font-mono">
-                        {selectedConcept.newGapCount ?? selectedConcept.trendCounts?.new_gap ?? 0}
+                        {selectedConcept.newGapCount ??
+                          selectedConcept.trendCounts?.["new_gap"] ??
+                          0}
                       </strong>
                     </span>
                   </div>
@@ -828,8 +817,11 @@ function Analytics() {
                     {selectedStudent.classroomName || "Student"}
                   </Badge>
                   {selectedStudent.weakConceptCount > 0 ? (
-                    <Badge variant="outline" className="text-xs border-dashed border-foreground text-foreground">
-                      {selectedStudent.weakConceptCount} concepts needing support
+                    <Badge
+                      variant="outline"
+                      className="text-xs border-dashed border-foreground text-foreground"
+                    >
+                      {plural(selectedStudent.weakConceptCount, "concept")} needing support
                     </Badge>
                   ) : (
                     <Badge variant="secondary" className="text-xs">
@@ -957,7 +949,8 @@ function Analytics() {
                   {selectedTest.title}
                 </SheetTitle>
                 <SheetDescription>
-                  Duration: {selectedTest.durationMin} min · Due: {selectedTest.due}
+                  {selectedTest.durationMin} min ·{" "}
+                  {formatDeadline(selectedTest.due, selectedTest.dueAt).formatted}
                 </SheetDescription>
               </SheetHeader>
 
@@ -1021,7 +1014,7 @@ function Analytics() {
                   <h4 className="text-sm font-semibold mb-3 flex items-center justify-between">
                     <span>Question Analysis &amp; Common Misconceptions</span>
                     <span className="text-xs text-muted-foreground font-normal">
-                      {selectedTest.questions?.length ?? 0} questions
+                      {plural(selectedTest.questions?.length ?? 0, "question")}
                     </span>
                   </h4>
 
@@ -1122,13 +1115,13 @@ function Analytics() {
 }
 
 function TrendBadge({ trendCounts }: { trendCounts?: Record<string, number> }) {
-  if (!trendCounts) {
+  const imp = trendCounts?.["improving"] || 0;
+  const gap = trendCounts?.["new_gap"] || 0;
+  const weak = trendCounts?.["still_weak"] || 0;
+
+  if (imp + gap + weak === 0) {
     return <span className="text-xs text-muted-foreground">—</span>;
   }
-  const imp = trendCounts.improving || 0;
-  const gap = trendCounts.new_gap || 0;
-  const weak = trendCounts.still_weak || 0;
-
   if (gap > 0 && gap >= imp) {
     return (
       <span className="inline-flex items-center gap-1 text-xs text-foreground font-medium">
@@ -1160,7 +1153,10 @@ function ConceptStatusBadge({ status }: { status: string }) {
   }
   if (status === "Needs Attention") {
     return (
-      <Badge variant="outline" className="border-dashed border-foreground text-foreground text-[11px] py-0">
+      <Badge
+        variant="outline"
+        className="border-dashed border-foreground text-foreground text-[11px] py-0"
+      >
         Needs Attention
       </Badge>
     );

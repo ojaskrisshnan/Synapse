@@ -7,15 +7,11 @@ export const API_BASE_URL =
   (typeof import.meta !== "undefined" && import.meta.env?.["VITE_API_BASE_URL"]) ||
   "http://localhost:8000";
 
-const TOKEN_KEY = "synapse_auth_token";
+const TOKEN_KEY = "synapse_auth_token"; // with the role appended
 
 export type AuthRole = "teacher" | "student";
 
-let inMemoryTokens: Record<string, string | null> = {
-  teacher: null,
-  student: null,
-  default: null,
-};
+const inMemoryTokens: Record<AuthRole, string | null> = { teacher: null, student: null };
 
 let activeAppRole: AuthRole | null = null;
 
@@ -49,7 +45,11 @@ export function getRoleToken(role: AuthRole): string | null {
   return null;
 }
 
-export function setRoleToken(role: AuthRole, token: string | null, remember: boolean = false): void {
+export function setRoleToken(
+  role: AuthRole,
+  token: string | null,
+  remember: boolean = false,
+): void {
   inMemoryTokens[role] = token;
   if (typeof window !== "undefined") {
     const key = `${TOKEN_KEY}_${role}`;
@@ -72,7 +72,7 @@ export function setRoleToken(role: AuthRole, token: string | null, remember: boo
   }
 }
 
-export function getRoleUser<T = any>(role: AuthRole): T | null {
+export function getRoleUser<T = unknown>(role: AuthRole): T | null {
   if (typeof window !== "undefined") {
     try {
       const key = `synapse_user_${role}`;
@@ -85,7 +85,7 @@ export function getRoleUser<T = any>(role: AuthRole): T | null {
   return null;
 }
 
-export function setRoleUser(role: AuthRole, user: any, remember: boolean = false): void {
+export function setRoleUser(role: AuthRole, user: unknown, remember: boolean = false): void {
   if (typeof window !== "undefined") {
     const key = `synapse_user_${role}`;
     try {
@@ -116,50 +116,10 @@ export function clearRoleSession(role: AuthRole): void {
   }
 }
 
+/** Token of the role whose portal is open. On the home page, of whichever role is signed in. */
 export function getToken(): string | null {
-  // If an active role is set, use its token
-  if (activeAppRole) {
-    const tok = getRoleToken(activeAppRole);
-    if (tok) return tok;
-  }
-
-  // Fallback to checking role-scoped tokens, then legacy global token
-  const teacherTok = getRoleToken("teacher");
-  if (teacherTok) return teacherTok;
-
-  const studentTok = getRoleToken("student");
-  if (studentTok) return studentTok;
-
-  if (typeof window !== "undefined") {
-    try {
-      return window.sessionStorage?.getItem(TOKEN_KEY) || window.localStorage?.getItem(TOKEN_KEY);
-    } catch {
-      return null;
-    }
-  }
-  return null;
-}
-
-export function setToken(token: string | null, remember: boolean = false): void {
-  if (activeAppRole) {
-    setRoleToken(activeAppRole, token, remember);
-  }
-  if (typeof window !== "undefined") {
-    try {
-      if (token) {
-        if (remember) {
-          window.localStorage?.setItem(TOKEN_KEY, token);
-          window.sessionStorage?.removeItem(TOKEN_KEY);
-        } else {
-          window.sessionStorage?.setItem(TOKEN_KEY, token);
-          window.localStorage?.removeItem(TOKEN_KEY);
-        }
-      } else {
-        window.sessionStorage?.removeItem(TOKEN_KEY);
-        window.localStorage?.removeItem(TOKEN_KEY);
-      }
-    } catch {}
-  }
+  if (activeAppRole) return getRoleToken(activeAppRole);
+  return getRoleToken("teacher") ?? getRoleToken("student");
 }
 
 export function getRememberedEmail(role?: AuthRole): string {
@@ -206,14 +166,19 @@ export function saveRememberMe(role: AuthRole | string, email: string, remember:
       window.localStorage?.removeItem(emailKey);
       window.localStorage?.removeItem(flagKey);
     }
-  } catch {}
+  } catch {
+    // Storage access blocked
+  }
 }
 
-export function clearToken(): void {
-  if (activeAppRole) {
-    clearRoleSession(activeAppRole);
-  }
-  setToken(null, false);
+let sessionExpiredHandler: (() => void) | null = null;
+
+/** Registers what to do when the server rejects the stored token, usually because it has expired. */
+export function onSessionExpired(handler: () => void): () => void {
+  sessionExpiredHandler = handler;
+  return () => {
+    if (sessionExpiredHandler === handler) sessionExpiredHandler = null;
+  };
 }
 
 export class ApiError extends Error {
@@ -232,10 +197,7 @@ export interface ApiFetchOptions extends RequestInit {
   requiresAuth?: boolean;
 }
 
-export async function apiFetch<T>(
-  endpoint: string,
-  options: ApiFetchOptions = {},
-): Promise<T> {
+export async function apiFetch<T>(endpoint: string, options: ApiFetchOptions = {}): Promise<T> {
   const { requiresAuth = true, headers, ...rest } = options;
 
   const url = endpoint.startsWith("http")
@@ -248,11 +210,9 @@ export async function apiFetch<T>(
     requestHeaders.set("Content-Type", "application/json");
   }
 
-  if (requiresAuth) {
-    const token = getToken();
-    if (token && !requestHeaders.has("Authorization")) {
-      requestHeaders.set("Authorization", `Bearer ${token}`);
-    }
+  const token = requiresAuth ? getToken() : null;
+  if (token && !requestHeaders.has("Authorization")) {
+    requestHeaders.set("Authorization", `Bearer ${token}`);
   }
 
   let response: Response;
@@ -271,7 +231,13 @@ export async function apiFetch<T>(
     try {
       errorData = await response.json();
       if (errorData && typeof errorData === "object" && "detail" in errorData) {
-        errorDetail = String((errorData as { detail: unknown }).detail);
+        const { detail } = errorData as { detail: unknown };
+        // Invalid input comes as a list, one entry per field
+        errorDetail = Array.isArray(detail)
+          ? detail
+              .map((d: { loc: unknown[]; msg: string }) => `${d.loc.at(-1)}: ${d.msg}`)
+              .join(". ")
+          : String(detail);
       }
     } catch {
       try {
@@ -281,8 +247,9 @@ export async function apiFetch<T>(
       }
     }
 
-    if (response.status === 401) {
-      clearToken();
+    // Compare tokens, so that a late answer to an old one does not end a new session
+    if (response.status === 401 && token && token === getToken()) {
+      sessionExpiredHandler?.();
     }
 
     throw new ApiError(response.status, errorDetail, errorData);

@@ -137,7 +137,7 @@ export function MarkdownContent({ content, conceptMap = {} }: Props) {
   };
 
   for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
+    const line = lines[i] ?? "";
 
     // Fenced Code block toggle
     if (line.trim().startsWith("```")) {
@@ -240,7 +240,7 @@ export function MarkdownContent({ content, conceptMap = {} }: Props) {
         flushList();
         currentList = { type: "ul", items: [] };
       }
-      currentList.items.push(bulletMatch[2]);
+      currentList.items.push(bulletMatch[2] ?? "");
       continue;
     }
 
@@ -252,7 +252,7 @@ export function MarkdownContent({ content, conceptMap = {} }: Props) {
         flushList();
         currentList = { type: "ol", items: [] };
       }
-      currentList.items.push(numberMatch[2]);
+      currentList.items.push(numberMatch[2] ?? "");
       continue;
     }
 

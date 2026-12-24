@@ -128,7 +128,7 @@ export function computeDeterministic3DLayout(
   const componentDataList: ComponentData[] = [];
 
   for (let k = 0; k < rawComponents.length; k++) {
-    const compNodes = rawComponents[k];
+    const compNodes = rawComponents[k]!;
     const n = compNodes.length;
     const localPos: [number, number, number][] = [];
 
@@ -146,15 +146,11 @@ export function computeDeterministic3DLayout(
         }
       }
       seed = Math.abs(seed) || 7;
-      const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647) - 0.5;
+      const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5;
 
       const initRadius = Math.max(1.8, Math.pow(n, 0.35) * 1.5);
       for (let i = 0; i < n; i++) {
-        localPos.push([
-          rnd() * initRadius * 2,
-          rnd() * initRadius * 2,
-          rnd() * initRadius * 2,
-        ]);
+        localPos.push([rnd() * initRadius * 2, rnd() * initRadius * 2, rnd() * initRadius * 2]);
       }
 
       const compIndex: Record<string, number> = Object.fromEntries(
@@ -172,9 +168,9 @@ export function computeDeterministic3DLayout(
         const repScale = 3.5 / Math.sqrt(Math.max(1, n));
         for (let i = 0; i < n; i++) {
           for (let j = i + 1; j < n; j++) {
-            const dx = localPos[i][0] - localPos[j][0];
-            const dy = localPos[i][1] - localPos[j][1];
-            const dz = localPos[i][2] - localPos[j][2];
+            const dx = localPos[i]![0] - localPos[j]![0];
+            const dy = localPos[i]![1] - localPos[j]![1];
+            const dz = localPos[i]![2] - localPos[j]![2];
             const distSq = Math.max(0.8, dx * dx + dy * dy + dz * dz);
 
             const rep = repScale / distSq;
@@ -182,13 +178,13 @@ export function computeDeterministic3DLayout(
             const fy = dy * rep;
             const fz = dz * rep;
 
-            f[i][0] += fx;
-            f[i][1] += fy;
-            f[i][2] += fz;
+            f[i]![0] += fx;
+            f[i]![1] += fy;
+            f[i]![2] += fz;
 
-            f[j][0] -= fx;
-            f[j][1] -= fy;
-            f[j][2] -= fz;
+            f[j]![0] -= fx;
+            f[j]![1] -= fy;
+            f[j]![2] -= fz;
           }
         }
 
@@ -198,51 +194,55 @@ export function computeDeterministic3DLayout(
           const j = compIndex[b];
           if (i === undefined || j === undefined) continue;
 
-          const dx = localPos[j][0] - localPos[i][0];
-          const dy = localPos[j][1] - localPos[i][1];
-          const dz = localPos[j][2] - localPos[i][2];
+          const dx = localPos[j]![0] - localPos[i]![0];
+          const dy = localPos[j]![1] - localPos[i]![1];
+          const dz = localPos[j]![2] - localPos[i]![2];
 
           const fx = dx * 0.08;
           const fy = dy * 0.08;
           const fz = dz * 0.08;
 
-          f[i][0] += fx;
-          f[i][1] += fy;
-          f[i][2] += fz;
+          f[i]![0] += fx;
+          f[i]![1] += fy;
+          f[i]![2] += fz;
 
-          f[j][0] -= fx;
-          f[j][1] -= fy;
-          f[j][2] -= fz;
+          f[j]![0] -= fx;
+          f[j]![1] -= fy;
+          f[j]![2] -= fz;
         }
 
         // Centering gravity toward component local origin
         for (let i = 0; i < n; i++) {
-          f[i][0] -= localPos[i][0] * 0.06;
-          f[i][1] -= localPos[i][1] * 0.06;
-          f[i][2] -= localPos[i][2] * 0.06;
+          f[i]![0] -= localPos[i]![0] * 0.06;
+          f[i]![1] -= localPos[i]![1] * 0.06;
+          f[i]![2] -= localPos[i]![2] * 0.06;
         }
 
         // Clamped step
         const maxDisp = Math.max(0.15, 0.8 - (it / iterations) * 0.6);
         for (let i = 0; i < n; i++) {
           for (let dim = 0; dim < 3; dim++) {
-            localPos[i][dim] += Math.max(-maxDisp, Math.min(maxDisp, f[i][dim]));
+            localPos[i]![dim]! += Math.max(-maxDisp, Math.min(maxDisp, f[i]![dim]!));
           }
         }
       }
 
       // Recenter component on its exact centroid [0, 0, 0]
-      let cx = 0, cy = 0, cz = 0;
+      let cx = 0,
+        cy = 0,
+        cz = 0;
       for (let i = 0; i < n; i++) {
-        cx += localPos[i][0];
-        cy += localPos[i][1];
-        cz += localPos[i][2];
+        cx += localPos[i]![0];
+        cy += localPos[i]![1];
+        cz += localPos[i]![2];
       }
-      cx /= n; cy /= n; cz /= n;
+      cx /= n;
+      cy /= n;
+      cz /= n;
       for (let i = 0; i < n; i++) {
-        localPos[i][0] -= cx;
-        localPos[i][1] -= cy;
-        localPos[i][2] -= cz;
+        localPos[i]![0] -= cx;
+        localPos[i]![1] -= cy;
+        localPos[i]![2] -= cz;
       }
     }
 
@@ -268,9 +268,9 @@ export function computeDeterministic3DLayout(
   // 5. Pack components in 3D around the global origin
   const M = componentDataList.length;
   if (M > 1) {
-    const R0 = componentDataList[0].radius;
+    const R0 = componentDataList[0]!.radius;
     for (let k = 1; k < M; k++) {
-      const c = componentDataList[k];
+      const c = componentDataList[k]!;
       const targetDist = R0 + c.radius + 2.5;
 
       const y = 1 - (2 * k) / (M + 1);
@@ -294,15 +294,15 @@ export function computeDeterministic3DLayout(
       const compF: [number, number, number][] = componentDataList.map(() => [0, 0, 0]);
 
       for (let i = 0; i < M; i++) {
-        compF[i][0] -= componentDataList[i].center[0] * 0.05;
-        compF[i][1] -= componentDataList[i].center[1] * 0.05;
-        compF[i][2] -= componentDataList[i].center[2] * 0.05;
+        compF[i]![0] -= componentDataList[i]!.center[0] * 0.05;
+        compF[i]![1] -= componentDataList[i]!.center[1] * 0.05;
+        compF[i]![2] -= componentDataList[i]!.center[2] * 0.05;
       }
 
       for (let i = 0; i < M; i++) {
         for (let j = i + 1; j < M; j++) {
-          const cA = componentDataList[i];
-          const cB = componentDataList[j];
+          const cA = componentDataList[i]!;
+          const cB = componentDataList[j]!;
 
           const dx = cA.center[0] - cB.center[0];
           const dy = cA.center[1] - cB.center[1];
@@ -312,18 +312,18 @@ export function computeDeterministic3DLayout(
 
           if (dist < minDist) {
             const overlap = minDist - dist;
-            const dirX = dist > 0.001 ? dx / dist : (i % 2 === 0 ? 1 : -1);
+            const dirX = dist > 0.001 ? dx / dist : i % 2 === 0 ? 1 : -1;
             const dirY = dist > 0.001 ? dy / dist : 0.4;
-            const dirZ = dist > 0.001 ? dz / dist : (j % 2 === 0 ? 1 : -1);
+            const dirZ = dist > 0.001 ? dz / dist : j % 2 === 0 ? 1 : -1;
 
             const push = overlap * 0.55;
-            compF[i][0] += dirX * push;
-            compF[i][1] += dirY * push;
-            compF[i][2] += dirZ * push;
+            compF[i]![0] += dirX * push;
+            compF[i]![1] += dirY * push;
+            compF[i]![2] += dirZ * push;
 
-            compF[j][0] -= dirX * push;
-            compF[j][1] -= dirY * push;
-            compF[j][2] -= dirZ * push;
+            compF[j]![0] -= dirX * push;
+            compF[j]![1] -= dirY * push;
+            compF[j]![2] -= dirZ * push;
           }
         }
       }
@@ -331,9 +331,9 @@ export function computeDeterministic3DLayout(
       const maxShift = Math.max(0.2, 1.2 - (it / compIterations) * 0.9);
       for (let i = 0; i < M; i++) {
         for (let dim = 0; dim < 3; dim++) {
-          componentDataList[i].center[dim] += Math.max(
+          componentDataList[i]!.center[dim]! += Math.max(
             -maxShift,
-            Math.min(maxShift, compF[i][dim]),
+            Math.min(maxShift, compF[i]![dim]!),
           );
         }
       }
@@ -342,14 +342,17 @@ export function computeDeterministic3DLayout(
 
   // 6. Assemble final world node positions and compute global graph bounds
   const finalPositions: Record<string, [number, number, number]> = {};
-  let minX = Infinity, maxX = -Infinity;
-  let minY = Infinity, maxY = -Infinity;
-  let minZ = Infinity, maxZ = -Infinity;
+  let minX = Infinity,
+    maxX = -Infinity;
+  let minY = Infinity,
+    maxY = -Infinity;
+  let minZ = Infinity,
+    maxZ = -Infinity;
 
   for (const comp of componentDataList) {
     for (let i = 0; i < comp.nodes.length; i++) {
-      const nid = comp.nodes[i];
-      const local = comp.localPositions[i];
+      const nid = comp.nodes[i]!;
+      const local = comp.localPositions[i]!;
       const wx = Number((local[0] + comp.center[0]).toFixed(3));
       const wy = Number((local[1] + comp.center[1]).toFixed(3));
       const wz = Number((local[2] + comp.center[2]).toFixed(3));
@@ -372,9 +375,7 @@ export function computeDeterministic3DLayout(
   let maxRadius = 8;
   for (const pos of Object.values(finalPositions)) {
     const d = Math.sqrt(
-      (pos[0] - centerX) ** 2 +
-      (pos[1] - centerY) ** 2 +
-      (pos[2] - centerZ) ** 2,
+      (pos[0] - centerX) ** 2 + (pos[1] - centerY) ** 2 + (pos[2] - centerZ) ** 2,
     );
     if (d > maxRadius) maxRadius = d;
   }
@@ -398,24 +399,16 @@ export function computeDeterministic3DLayout(
 // Compute base positions once for default demo concepts
 const baseResult = computeDeterministic3DLayout(defaultConcepts, defaultEdges);
 
-export const positions: Record<string, [number, number, number]> = new Proxy(
-  baseResult.positions,
-  {
-    get(target, prop: string) {
-      if (typeof prop === "string" && prop in target) {
-        return target[prop];
-      }
-      if (
-        typeof prop === "string" &&
-        prop.length > 0 &&
-        prop !== "prototype" &&
-        prop !== "then"
-      ) {
-        const pos = hashStringToCoordinate(prop);
-        target[prop] = pos;
-        return pos;
-      }
-      return undefined;
-    },
+export const positions: Record<string, [number, number, number]> = new Proxy(baseResult.positions, {
+  get(target, prop: string) {
+    if (typeof prop === "string" && prop in target) {
+      return target[prop];
+    }
+    if (typeof prop === "string" && prop.length > 0 && prop !== "prototype" && prop !== "then") {
+      const pos = hashStringToCoordinate(prop);
+      target[prop] = pos;
+      return pos;
+    }
+    return undefined;
   },
-);
+});

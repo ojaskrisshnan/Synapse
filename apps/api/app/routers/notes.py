@@ -25,7 +25,7 @@ from app.core.db import (
 from app.core.rate_limit import extract_user_id, get_limit_config, rate_limit
 from app.core.security import require_teacher, require_user
 from app.curriculum.concept_service import sync_classroom_concepts
-from app.curriculum.tagging import extract_concepts
+from app.curriculum.markdown import describe, mask_code_blocks
 
 logger = logging.getLogger(__name__)
 
@@ -85,35 +85,19 @@ def parse_markdown_into_sections(
         return extracted_title, "", [{"id": "overview", "heading": "Overview", "body": ""}]
 
     heading_pattern = re.compile(r"(?:^|\n)(#{1,6})\s+(.+?)(?=\n|$)")
-    matches = list(heading_pattern.finditer(remaining_text))
+    matches = list(heading_pattern.finditer(mask_code_blocks(remaining_text)))
 
     sections: list[dict[str, Any]] = []
 
-    if not matches:
-        summary = remaining_text[:160].strip()
-        if len(remaining_text) > 160:
-            summary = summary.rsplit(" ", 1)[0] + "…"
-        sections.append({
-            "id": "overview",
-            "heading": "Overview",
-            "body": remaining_text,
-        })
-        return extracted_title, summary, sections
-
-    first_match_start = matches[0].start()
-    intro = remaining_text[:first_match_start].strip()
+    intro = remaining_text[: matches[0].start()].strip() if matches else remaining_text
     if intro:
-        summary = intro[:160].strip()
-        if len(intro) > 160:
-            summary = summary.rsplit(" ", 1)[0] + "…"
         sections.append({
             "id": "overview",
             "heading": "Overview",
             "body": intro,
         })
-    else:
-        summary = ""
 
+    used_ids = {s["id"] for s in sections}
     for i, m in enumerate(matches):
         h_text = m.group(2).strip()
         start_idx = m.end()
@@ -122,11 +106,9 @@ def parse_markdown_into_sections(
 
         slug = re.sub(r"[^a-z0-9]+", "-", h_text.lower()).strip("-")
         sec_id = f"s-{slug}" if slug else f"s-{i+1}"
-
-        if not summary and sec_body:
-            summary = sec_body[:160].strip()
-            if len(sec_body) > 160:
-                summary = summary.rsplit(" ", 1)[0] + "…"
+        if sec_id in used_ids:  # a heading such as "Example" may appear more than once
+            sec_id = f"{sec_id}-{i+1}"
+        used_ids.add(sec_id)
 
         sections.append({
             "id": sec_id,
@@ -134,6 +116,9 @@ def parse_markdown_into_sections(
             "body": sec_body,
         })
 
+    summary = next(filter(None, (describe(s["body"]) for s in sections)), "")
+    if len(summary) > 160:
+        summary = summary[:160].rsplit(" ", 1)[0] + "…"
     return extracted_title, summary, sections
 
 
@@ -172,6 +157,7 @@ def _format_note(n: NoteRow) -> dict[str, Any]:
         "summary": n.summary or "",
         "content": content or "",
         "updated": n.updated_at.strftime("%b %d") if n.updated_at else "Recently",
+        "updatedAt": n.updated_at.isoformat() if n.updated_at else None,
         "sections": sections,
         "conceptIds": concept_ids,
     }

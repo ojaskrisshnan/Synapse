@@ -15,8 +15,7 @@ interface Props {
 }
 
 const reduce =
-  typeof window !== "undefined" &&
-  window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /**
  * Computes safe camera target and camera position to fit or focus within the usable viewport.
@@ -36,7 +35,7 @@ function computeSafeFraming(
   const W_w = H_w * aspect;
 
   const target = new THREE.Vector3(...centerCoords);
-  let dir = camera.position.clone().sub(target);
+  const dir = camera.position.clone().sub(target);
   if (dir.lengthSq() < 0.001) {
     dir.set(0, 0.22, 1);
   }
@@ -44,7 +43,7 @@ function computeSafeFraming(
 
   // Screen-space camera basis vectors
   const worldUp = new THREE.Vector3(0, 1, 0);
-  let camRight = new THREE.Vector3().crossVectors(dir, worldUp);
+  const camRight = new THREE.Vector3().crossVectors(dir, worldUp);
   if (camRight.lengthSq() < 0.001) {
     camRight.set(1, 0, 0);
   } else {
@@ -88,7 +87,7 @@ function CameraRig({
     center: [number, number, number];
     radius: number;
   };
-  fitTrigger?: number;
+  fitTrigger: number | undefined;
 }) {
   const { camera, controls } = useThree() as unknown as {
     camera: THREE.PerspectiveCamera;
@@ -129,12 +128,7 @@ function CameraRig({
   useEffect(() => {
     if (!controls || !isInitialMount.current) return;
     isInitialMount.current = false;
-    const { target, camPos } = computeSafeFraming(
-      graphBounds.center,
-      fitDist,
-      camera,
-      "fit",
-    );
+    const { target, camPos } = computeSafeFraming(graphBounds.center, fitDist, camera, "fit");
     controls.target.copy(target);
     camera.position.copy(camPos);
     controls.update();
@@ -146,12 +140,7 @@ function CameraRig({
     lastFitTrigger.current = fitTrigger;
     if (!controls) return;
 
-    const { target, camPos } = computeSafeFraming(
-      graphBounds.center,
-      fitDist,
-      camera,
-      "fit",
-    );
+    const { target, camPos } = computeSafeFraming(graphBounds.center, fitDist, camera, "fit");
     goal.current = { t: target, c: camPos };
   }, [fitTrigger, controls, camera, graphBounds, fitDist]);
 
@@ -163,21 +152,11 @@ function CameraRig({
     if (!controls) return;
 
     if (selected && nodePositions[selected]) {
-      const { target, camPos } = computeSafeFraming(
-        nodePositions[selected],
-        26,
-        camera,
-        "focus",
-      );
+      const { target, camPos } = computeSafeFraming(nodePositions[selected], 26, camera, "focus");
       goal.current = { t: target, c: camPos };
     } else if (!selected) {
       // Pull back camera to frame the entire graph within the safe viewport
-      const { target, camPos } = computeSafeFraming(
-        graphBounds.center,
-        fitDist,
-        camera,
-        "fit",
-      );
+      const { target, camPos } = computeSafeFraming(graphBounds.center, fitDist, camera, "fit");
       goal.current = { t: target, c: camPos };
     }
   }, [selected, controls, camera, nodePositions, graphBounds, fitDist]);
@@ -255,7 +234,7 @@ function CelestialNode({
 
   // Tightly bounded base planet radius: strictly [0.17, 0.28]
   const r = useMemo(() => {
-    if (m === null) return 0.20; // Unassessed
+    if (m === null) return 0.2; // Unassessed
     const score = Math.max(0, Math.min(100, m));
     if (score < 45) {
       return 0.17 + (score / 45) * 0.04; // 0.17 - 0.21
@@ -318,11 +297,7 @@ function CelestialNode({
 
     // 1. Floating vertical bobbing motion
     if (rootRef.current && !reduce) {
-      rootRef.current.position.set(
-        base[0],
-        base[1] + Math.sin(time * 0.5 + phase) * 0.08,
-        base[2],
-      );
+      rootRef.current.position.set(base[0], base[1] + Math.sin(time * 0.5 + phase) * 0.08, base[2]);
     }
 
     // 2. Bounded selection / hover scale (max 1.25, never balloons)
@@ -433,12 +408,7 @@ function CelestialNode({
             }}
           >
             <sphereGeometry args={[r, 32, 32]} />
-            <meshStandardMaterial
-              color={fg}
-              roughness={0.8}
-              transparent
-              opacity={opacity * 1.0}
-            />
+            <meshStandardMaterial color={fg} roughness={0.8} transparent opacity={opacity * 1.0} />
           </mesh>
 
           {/* Tilted orbit companion moon */}
@@ -475,23 +445,13 @@ function CelestialNode({
             }}
           >
             <sphereGeometry args={[r, 32, 32]} />
-            <meshStandardMaterial
-              color={fg}
-              roughness={0.8}
-              transparent
-              opacity={opacity * 0.85}
-            />
+            <meshStandardMaterial color={fg} roughness={0.8} transparent opacity={opacity * 0.85} />
           </mesh>
 
           {/* Delicate thin ring encircling the planet at tilt Math.PI / 2.4 */}
           <mesh rotation={[Math.PI / 2.4, 0.15, 0]}>
             <torusGeometry args={[r * 1.55, 0.012, 16, 48]} />
-            <meshStandardMaterial
-              color={fg}
-              roughness={0.8}
-              transparent
-              opacity={opacity * 0.75}
-            />
+            <meshStandardMaterial color={fg} roughness={0.8} transparent opacity={opacity * 0.75} />
           </mesh>
         </>
       )}
@@ -515,22 +475,14 @@ function CelestialNode({
             }}
           >
             <sphereGeometry args={[r, 24, 24]} />
-            <meshStandardMaterial
-              color={fg}
-              roughness={0.8}
-              transparent
-              opacity={opacity * 0.35}
-            />
+            <meshStandardMaterial color={fg} roughness={0.8} transparent opacity={opacity * 0.35} />
           </mesh>
 
           {/* Swirling dust cloud representing foggy recall */}
           {dustParticles && (
             <points ref={dustRef}>
               <bufferGeometry>
-                <bufferAttribute
-                  attach="attributes-position"
-                  args={[dustParticles, 3]}
-                />
+                <bufferAttribute attach="attributes-position" args={[dustParticles, 3]} />
               </bufferGeometry>
               <pointsMaterial
                 color={fg}
@@ -570,10 +522,7 @@ function CelestialNode({
           {/* Inner core haze particle cloud */}
           <points ref={innerHazeRef}>
             <bufferGeometry>
-              <bufferAttribute
-                attach="attributes-position"
-                args={[nebulaParticles.innerPos, 3]}
-              />
+              <bufferAttribute attach="attributes-position" args={[nebulaParticles.innerPos, 3]} />
             </bufferGeometry>
             <pointsMaterial
               color={fg}
@@ -587,10 +536,7 @@ function CelestialNode({
           {/* Outer sparse counter-rotating cloud */}
           <points ref={outerCloudRef}>
             <bufferGeometry>
-              <bufferAttribute
-                attach="attributes-position"
-                args={[nebulaParticles.outerPos, 3]}
-              />
+              <bufferAttribute attach="attributes-position" args={[nebulaParticles.outerPos, 3]} />
             </bufferGeometry>
             <pointsMaterial
               color={fg}
@@ -607,7 +553,7 @@ function CelestialNode({
       {isMountedInDom && (
         <Html
           center
-          position={[0, r + 0.30, 0]}
+          position={[0, r + 0.3, 0]}
           style={{
             pointerEvents: isVisible ? "auto" : "none",
             zIndex: sel || hover ? 5 : 2,
@@ -636,11 +582,11 @@ function CelestialNode({
               sel
                 ? "bg-background/95 border-primary/60 text-foreground font-semibold shadow-md ring-1 ring-primary/30"
                 : hover
-                ? "bg-background/90 border-border text-foreground font-medium shadow-sm"
-                : "bg-background/60 border-border/30 text-muted-foreground/90 backdrop-blur-[2px]"
+                  ? "bg-background/90 border-border text-foreground font-medium shadow-sm"
+                  : "bg-background/60 border-border/30 text-muted-foreground/90 backdrop-blur-[2px]"
             } px-2 py-0.5 rounded-full border text-[11px] leading-tight max-w-[130px] truncate text-center`}
             style={{
-              transform: `scale(${sel ? Math.min(1.20, labelScale * 1.08) : labelScale})`,
+              transform: `scale(${sel ? Math.min(1.2, labelScale * 1.08) : labelScale})`,
               transformOrigin: "center bottom",
             }}
             title={name}
@@ -688,11 +634,7 @@ function Edges({
         <bufferGeometry>
           <bufferAttribute attach="attributes-position" args={[base, 3]} />
         </bufferGeometry>
-        <lineBasicMaterial
-          color={fg}
-          transparent
-          opacity={selected ? 0.06 : 0.22}
-        />
+        <lineBasicMaterial color={fg} transparent opacity={selected ? 0.06 : 0.22} />
       </lineSegments>
 
       {hi.length > 0 && (
@@ -748,9 +690,7 @@ export default function GraphScene({
       (a, b) => (degreeMap[b.id] || 0) - (degreeMap[a.id] || 0),
     );
     const topCount = Math.max(6, Math.ceil(activeConcepts.length * 0.32));
-    for (let i = 0; i < topCount; i++) {
-      if (sorted[i]) set.add(sorted[i].id);
-    }
+    for (const c of sorted.slice(0, topCount)) set.add(c.id);
     for (const c of activeConcepts) {
       if ((degreeMap[c.id] || 0) >= 3) set.add(c.id);
     }
@@ -814,12 +754,7 @@ export default function GraphScene({
         fitTrigger={fitTrigger}
       />
 
-      <Edges
-        selected={selected}
-        fg={fg}
-        edges={activeEdges}
-        nodePositions={nodePositions}
-      />
+      <Edges selected={selected} fg={fg} edges={activeEdges} nodePositions={nodePositions} />
 
       {activeConcepts.map((c) => {
         const base = nodePositions[c.id] || fallbackPositions[c.id] || [0, 0, 0];

@@ -159,9 +159,12 @@ async def test_grading_compatibility_with_shuffled_options(client):
     c1_id = f"c1-{uid}"
 
     async with SessionLocal() as session:
-        session.add(ClassroomRow(id=room_id, name="Grading Class", subject="CS", teacher_id=t_id, join_code=f"GRD{uid[:4]}"))
+        session.add(ClassroomRow(id=room_id, name="Grading Class", subject="CS", teacher_id=t_id, join_code=f"GRD{uid[:4].upper()}"))
         session.add(ConceptRow(id=c1_id, classroom_id=room_id, name="Routing", normalized_name="routing", description="Routing info"))
         await session.commit()
+
+    join_res = await client.post("/classrooms/join", json={"joinCode": f"GRD{uid[:4].upper()}"}, headers=s_headers)
+    assert join_res.status_code == 200
 
     # Create test with two shuffled MCQ questions
     # Q1 correct answer is placed at index 3 (D)

@@ -14,7 +14,7 @@ async def client():
 
 
 @pytest.mark.asyncio
-async def test_notes_content_and_delete_lifecycle(client):
+async def test_notes_content_and_delete_lifecycle(client, ai_worker):
     import uuid
     uid = uuid.uuid4().hex[:6]
     # 1. Register teacher 1 and student 1

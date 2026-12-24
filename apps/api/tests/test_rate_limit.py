@@ -240,3 +240,22 @@ async def test_health_check_immunity(redis_setup):
             r = await c.get("/health")
             assert r.status_code == 200
             assert r.json() == {"ok": True}
+
+
+def test_user_key_ignores_forged_tokens():
+    """11. A token we did not sign must not pick whose quota gets used."""
+    import jwt
+    from starlette.requests import Request
+
+    from app.core.rate_limit import extract_user_id
+    from app.core.security import create_access_token
+
+    def key_for(token: str) -> str:
+        headers = [(b"authorization", f"Bearer {token}".encode())]
+        return extract_user_id(Request({"type": "http", "headers": headers, "client": ("10.0.0.7", 1234)}))
+
+    forged = [jwt.encode({"sub": sub}, "x" * 32, algorithm="HS256") for sub in ("victim", "someone-else")]
+
+    assert key_for(create_access_token("victim")) == "victim"
+    assert key_for(forged[0]).startswith("ip:")
+    assert key_for(forged[0]) == key_for(forged[1])

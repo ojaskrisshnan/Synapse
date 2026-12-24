@@ -168,15 +168,12 @@ async def login(
 
     expiry = 60 * 60 * 24 * 30 if req.rememberMe else 60 * 60 * 2
 
-    # 1. Look up in DB
-    user = await db.scalar(
-        select(UserRow).where(
-            or_(
-                UserRow.email == identifier.lower(),
-                UserRow.name == identifier,
-            )
-        )
-    )
+    # 1. Look up in DB. Emails are unique; display names are not, so a name only
+    # identifies an account when exactly one user has it.
+    user = await db.scalar(select(UserRow).where(UserRow.email == identifier.lower()))
+    if not user:
+        same_name = (await db.scalars(select(UserRow).where(UserRow.name == identifier).limit(2))).all()
+        user = same_name[0] if len(same_name) == 1 else None
 
     if user:
         if not verify_password(req.password, user.password_hash):
@@ -327,7 +324,8 @@ async def delete_me(
     for j in jobs:
         await db.delete(j)
 
-    # 6. Delete the user row
+    # 6. Delete the user row, once nothing refers to it any more (PostgreSQL enforces that)
+    await db.flush()
     await db.delete(user)
     await db.commit()
 

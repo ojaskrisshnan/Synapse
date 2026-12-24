@@ -5,7 +5,7 @@ from app.core.security import create_access_token
 
 
 @pytest.mark.asyncio
-async def test_note_upload_extracts_concepts_and_deduplicates(client):
+async def test_note_upload_extracts_concepts_and_deduplicates(client, ai_worker):
     # 1. Register and login teacher
     t_reg = await client.post(
         "/auth/register/teacher",
@@ -106,7 +106,7 @@ async def test_note_upload_extracts_concepts_and_deduplicates(client):
 
 
 @pytest.mark.asyncio
-async def test_student_knowledge_graph_grows_unassessed_then_assessed(client):
+async def test_student_knowledge_graph_grows_unassessed_then_assessed(client, ai_worker):
     # 1. Setup teacher and classroom with a note
     t_reg = await client.post(
         "/auth/register/teacher",

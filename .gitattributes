@@ -1,0 +1,2 @@
+# LF everywhere, on Windows too: Prettier and the shell scripts need it.
+* text=auto eol=lf

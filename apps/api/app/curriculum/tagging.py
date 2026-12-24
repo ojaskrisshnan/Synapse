@@ -1,12 +1,13 @@
 from __future__ import annotations
 
+import re
 import uuid
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.curriculum.markdown import describe, mask_code_blocks, plain_text, split_sentences
 from app.llm.client import call_llm, call_nim
 from app.llm.json_utils import call_json
-
 
 
 class ProposedConcept(BaseModel):
@@ -96,91 +97,87 @@ def resolve_concept_ids(proposals: list[ProposedConcept]) -> list[dict]:
     return nodes
 
 
+# Headings and sentence openings that do not name a concept
+_NOT_A_CONCEPT = {
+    "overview", "introduction", "summary", "conclusion", "notes", "lecture notes", "table of contents", "references",
+    "note", "example", "examples", "exercise", "exercises", "definition", "homework",
+    "this", "that", "these", "those", "there", "here", "what", "which", "who", "each", "one", "another", "such",
+}
+_NUMBERING = re.compile(r"(?:\d+[.)]|\d+(?:\.\d+)+[.)]?)\s+")  # "1. " or "2.1 ", but not "3NF" or "2's complement"
+_DEFINITION = re.compile(
+    r"(?:(?:an?|the)\s+)?(?P<name>[^\W\d_][\w-]*(?: [\w-]+){0,3}?) (?:is an?|refers to|represents) ", re.IGNORECASE
+)
+
+
+def singular(name: str) -> str:
+    """"Stacks" becomes "Stack", but "Class" and "OS" stay as they are."""
+    return re.sub(r"(?<=\w{2}[^\Ws])s$", "", name)
+
+
+def _capitalized(name: str) -> str:
+    return name[:1].upper() + name[1:]
+
+
 def extract_fallback_concepts(source_text: str, title: str = "", max_concepts: int = 6) -> list[ProposedConcept]:
     """
     Deterministic rule-based extractor when LLM is unavailable or fails.
     Extracts distinct concept topics from title, markdown headings, bold terms,
-    and bullet points.
+    and bullet points. A summary is empty when the notes do not describe the concept.
     """
-    import re
-
     candidates: list[tuple[str, str]] = []
     seen_names = set()
 
-    def add_candidate(raw_name: str, raw_summary: str):
-        cleaned_name = re.sub(r"^[#*\-\d.\s]+", "", raw_name).strip()
-        cleaned_name = re.sub(r"[:_]+$", "", cleaned_name).strip()
-        if not cleaned_name or len(cleaned_name) < 3 or len(cleaned_name) > 60:
+    def add_candidate(raw_name: str, summary: str = ""):
+        name = re.sub(r"^[#*\-\s]+", "", plain_text(raw_name))
+        name = _NUMBERING.sub("", name, count=1) if _NUMBERING.match(name) else name
+        name = re.sub(r"(?:\s+#+|[:_\s])+$", "", name)
+        # Two characters are enough for "C#", "AI" or a Chinese term
+        if not 2 <= len(name) <= 60 or re.sub(r"^\d+\s+", "", name).lower() in _NOT_A_CONCEPT:
             return
-        if cleaned_name.lower() in {
-            "overview",
-            "introduction",
-            "summary",
-            "conclusion",
-            "notes",
-            "lecture notes",
-            "table of contents",
-            "references",
-        }:
+        key = singular(name.lower())  # "Stack" and "Stacks" are one concept
+        if key in seen_names:
             return
-        norm = cleaned_name.lower()
-        if norm in seen_names:
-            return
-        seen_names.add(norm)
-        cleaned_summary = raw_summary.strip()
-        if not cleaned_summary:
-            cleaned_summary = f"Core concept covering {cleaned_name}."
-        elif len(cleaned_summary) > 200:
-            cleaned_summary = cleaned_summary[:197] + "..."
-        candidates.append((cleaned_name, cleaned_summary))
+        seen_names.add(key)
+        if len(summary) > 200:
+            summary = summary[:197] + "..."
+        candidates.append((name, summary))
 
-    # 1. Heading patterns in source_text (e.g. ## Binary Trees)
-    heading_pattern = re.compile(r"^(?:#{1,4})\s+(.+)$", re.MULTILINE)
-    for m in heading_pattern.findall(source_text):
-        add_candidate(m, f"Key topic on {m.strip()}.")
+    text = mask_code_blocks(source_text)
+
+    # 1. Headings (e.g. ## Binary Trees), described by the text below them
+    headings = list(re.finditer(r"^#{1,4}[ \t]+(.+)$", text, re.MULTILINE))
+    for i, m in enumerate(headings):
+        end = headings[i + 1].start() if i + 1 < len(headings) else len(text)
+        add_candidate(m.group(1), describe(text[m.end() : end]))
 
     # 2. Bullet / colon definitions
-    bullet_pattern = re.compile(
-        r"^[*\-]\s*(?:\*\*)?([A-Za-z0-9\s\-]{3,40}?)(?:\*\*)?\s*:\s*(.+)$",
-        re.MULTILINE,
-    )
-    for m in bullet_pattern.finditer(source_text):
-        c_name = m.group(1).strip()
-        c_summary = m.group(2).strip()
-        add_candidate(c_name, c_summary)
+    for item in re.findall(r"^[ \t]*[-*+][ \t]+(.+)$", text, re.MULTILINE):
+        m = re.match(r"([^:]{2,40}):\s+(.+)", plain_text(item))
+        if m:
+            add_candidate(m.group(1), m.group(2).strip())
 
-    # 3. Explicit definitions: "A Binary Search Tree is..."
-    if len(candidates) < max_concepts and source_text:
-        def_pattern = re.compile(
-            r"\b([A-Z][A-Za-z0-9\s\-]{2,35})\s+(?:is an?|refers to|represents)\s+([^.\n]+)",
-            re.MULTILINE,
-        )
-        for m in def_pattern.finditer(source_text):
-            c_name = m.group(1).strip()
-            c_summary = f"{c_name} is {m.group(2).strip()}."
-            add_candidate(c_name, c_summary)
+    # 3. Explicit definitions: "A Binary Search Tree is a..."
+    if len(candidates) < max_concepts:
+        for paragraph in re.split(r"\n\s*\n|^#.*$|^[ \t]*[-*+|>].*$", text, flags=re.MULTILINE):
+            for sentence in split_sentences(paragraph):
+                m = _DEFINITION.match(sentence)
+                if m:
+                    add_candidate(_capitalized(m.group("name")), sentence)
 
     # 4. If still few candidates, inspect title
-    if len(candidates) < 2 and title:
-        subtitles = re.split(r"[:\-|&]|\band\b", title)
-        for sub in subtitles:
-            sub = sub.strip()
-            if sub:
-                add_candidate(sub, f"Fundamental principles of {sub}.")
+    if len(candidates) < 2:
+        for part in re.split(r"[:|&–—]|\s-\s|\band\b", title):
+            add_candidate(_capitalized(part.strip()))
 
     if not candidates:
-        fallback_name = title.strip() or "General Concepts"
-        candidates.append((fallback_name, f"Foundational concepts in {fallback_name}."))
+        candidates.append((title.strip() or "General Concepts", ""))
 
     limited = candidates[:max_concepts]
-    names = [c[0] for c in limited]
-
-    proposals = []
-    for name, summary in limited:
-        related = [n for n in names if n != name]
-        proposals.append(ProposedConcept(name=name, summary=summary, relatedNames=related))
-
-    return proposals
+    names = [name for name, _ in limited]
+    return [
+        ProposedConcept(name=name, summary=summary, relatedNames=[n for n in names if n != name])
+        for name, summary in limited
+    ]
 
 
 async def extract_concepts(

@@ -19,6 +19,8 @@ from app.llm.client import (
     get_current_provider_model,
     get_current_provider_name,
 )
+from app.curriculum.tagging import singular
+from app.curriculum.text_match import normalize_text
 from app.llm.json_utils import call_json
 
 logger = logging.getLogger("synapse.mcq")
@@ -72,6 +74,13 @@ NUMERICAL_CONCEPT_KEYWORDS = {
     "complexity", "big-o", "binary", "tree", "heap", "graph", "hash", "hashing",
     "rsa", "aes", "encryption", "entropy", "probability", "statistics",
     "normalization", "b-tree", "transaction", "acid", "concurrency",
+}
+
+# The detailed fallback templates describe how networks behave, so only these topics may use them
+NETWORKING_KEYWORDS = {
+    "networking", "routing", "router", "routers", "packet", "packets", "subnet", "subnets", "subnetting",
+    "cidr", "tcp", "udp", "ipv4", "ipv6", "icmp", "ospf", "bgp", "arp", "dns", "dhcp", "nat", "vlan",
+    "ethernet", "lan", "wan", "mtu", "ttl", "firewall", "bandwidth", "osi", "http", "https", "ftp", "smtp",
 }
 
 # Generic filler distractors that must never be accepted
@@ -172,11 +181,6 @@ def _correct_option_must_exist(q: GeneratedQuestion) -> list[str]:
     if q.correctOptionId not in ids:
         return [f"correctOptionId '{q.correctOptionId}' does not match any option id in {sorted(ids)}"]
     return []
-
-
-def normalize_text(text: str) -> str:
-    """Normalize text by lowercasing and stripping all non-alphanumeric characters."""
-    return re.sub(r"[^a-z0-9]", "", text.strip().lower())
 
 
 def _tokenize(text: str) -> set[str]:
@@ -381,7 +385,7 @@ def validate_numerical_problem(
         return False, None
 
     # Structural check: Numeric values in options must be mutually distinct
-    numeric_opts = [re.sub(r"[^\d.]", "", o) for o in options if re.search(r"\d", o)]
+    numeric_opts = [re.sub(r"[^\d.-]", "", normalize_text(o)) for o in options if re.search(r"\d", o)]
     if len(set(numeric_opts)) < len(numeric_opts):
         return False, None
 
@@ -596,6 +600,80 @@ async def generate_question(
     return question.model_copy(update={"questionId": f"{concept_id}-{uuid.uuid4().hex[:8]}"})
 
 
+# False for any concept the notes explain. Used when the class has too few other concepts to pick from.
+PLAIN_DISTRACTORS = [
+    "Another name for the whole subject",
+    "Only the title of the notes, not an idea in its own right",
+    "An exception that the rest of the notes contradicts",
+]
+# These questions are short templates around a quoted fact, so only repeating the fact makes a duplicate
+PLAIN_SIMILARITY = 1.0
+# Descriptions that earlier versions stored for concepts the notes do not describe
+_EMPTY_DESCRIPTION = re.compile(
+    r"(?:key topic on|core concept covering|fundamental principles of|foundational concepts in) .+", re.IGNORECASE
+)
+
+
+def is_networking_concept(concept_name: str, concept_summary: str = "") -> bool:
+    """One keyword settles it in the name. A summary needs two, as blood vessels also do "routing"."""
+
+    def keywords(text: str) -> set[str]:
+        return set(re.findall(r"[a-z0-9]+", text.lower())) & NETWORKING_KEYWORDS
+
+    return bool(keywords(concept_name)) or len(keywords(concept_summary)) >= 2
+
+
+def _without_name(summary: str, concept_name: str) -> str:
+    """The description with a blank where it names its own concept, which would give the answer away."""
+    name = re.escape(singular(concept_name))
+    # The edges must not be ASCII letters: "Go" is not in "algorithm", but Chinese has no spaces between words
+    pattern = rf"(?<![A-Za-z0-9])(?:(?:an?|the) )?{name}(?:e?s)?(?![A-Za-z0-9])"
+    return re.sub(pattern, "___", summary, flags=re.IGNORECASE)
+
+
+def _plain_fallback_question(
+    concept_name: str,
+    concept_summary: str,
+    other_concepts: list[tuple[str, str]],
+    *,
+    prefer_true_false: bool,
+    question_index: int,
+    previous_stems: list[str],
+) -> tuple[str, str, str, list[str]] | None:
+    """
+    A question that works for any subject, because it only uses what the notes say about this
+    concept and the others in the class. Returns (format, stem, correct answer, distractors),
+    or None if the notes say nothing that has not been asked yet.
+    """
+
+    def described(name: str, summary: str) -> str:
+        summary = summary.strip().rstrip(".।")
+        return "" if _EMPTY_DESCRIPTION.fullmatch(summary) else _without_name(summary, name)
+
+    summary = described(concept_name, concept_summary)
+    # One name per description, so that a question never has two right answers
+    others = {text: name for name, text in ((n, described(n, s)) for n, s in other_concepts) if text and name != concept_name}
+    others.pop(summary, None)
+    shift = question_index % len(others) if others else 0
+    texts = list(others)[shift:] + list(others)[:shift]
+
+    choice, true_false = [], []
+    if summary:
+        choice.append((f"What does “{concept_name}” mean in this class?", summary, (texts + PLAIN_DISTRACTORS)[:3]))
+        if texts:
+            choice.append((f"Name the concept: “{summary}”", concept_name, [others[t] for t in texts[:3]]))
+        true_false.append((f"True or false: “{summary}” describes {concept_name}.", "True", ["False"]))
+    for text in texts + (PLAIN_DISTRACTORS if summary else []):
+        true_false.append((f"True or false: “{text}” describes {concept_name}.", "False", ["True"]))
+
+    questions = [(QuestionFormat.STANDARD_MCQ, *q) for q in choice]
+    checks = [(QuestionFormat.TRUE_FALSE, *q) for q in true_false]
+    first, second = (checks, questions) if prefer_true_false else (questions, checks)
+    start = (question_index - 1) % len(first) if first else 0
+    candidates = first[start:] + first[:start] + second
+    return next((q for q in candidates if not is_duplicate_stem(q[1], previous_stems, PLAIN_SIMILARITY)), None)
+
+
 def dynamic_fallback_question(
     concept_id: str,
     concept_name: str,
@@ -607,8 +685,13 @@ def dynamic_fallback_question(
     previous_stems: list[str] | None = None,
     existing_questions: list[dict] | None = None,
     recent_indices: list[int] | None = None,
-) -> dict:
-    """Generate dynamic, concept-grounded fallback question with varied formats and realistic distractors."""
+    other_concepts: list[tuple[str, str]] | None = None,
+) -> dict | None:
+    """
+    Generate dynamic, concept-grounded fallback question with varied formats and realistic distractors.
+    other_concepts holds (name, summary) of the classroom's concepts, used as wrong options.
+    Returns None if the notes leave nothing (new) to ask about this concept.
+    """
     clean_summary = concept_summary.strip().rstrip(".") if concept_summary else ""
     summary_point = clean_summary if clean_summary else f"core operations and mechanisms of {concept_name}"
 
@@ -618,7 +701,19 @@ def dynamic_fallback_question(
     metadata: dict[str, Any] | None = None
 
     # Handle specialized formats in fallback
-    if question_format == QuestionFormat.ASSERTION_REASON:
+    if not is_networking_concept(concept_name, concept_summary):
+        plain = _plain_fallback_question(
+            concept_name,
+            concept_summary or "",
+            other_concepts or [],
+            prefer_true_false=question_format == QuestionFormat.TRUE_FALSE,
+            question_index=question_index,
+            previous_stems=list(previous_stems or []),
+        )
+        if plain is None:
+            return None
+        question_format, stem, correct_text, distractors = plain
+    elif question_format == QuestionFormat.ASSERTION_REASON:
         ar_templates = [
             {
                 "stem": (
@@ -995,7 +1090,7 @@ def dynamic_fallback_question(
     return result
 
 
-def fallback_question(concept_id: str, concept_name: str, concept_summary: str) -> dict:
+def fallback_question(concept_id: str, concept_name: str, concept_summary: str) -> dict | None:
     """Backward-compatible wrapper routing to dynamic_fallback_question."""
     return dynamic_fallback_question(concept_id, concept_name, concept_summary)
 
@@ -1013,7 +1108,7 @@ async def generate_mcq_for_concept(
     question_format: str | None = None,
     recent_answer_indices: list[int] | None = None,
     max_attempts: int = 3,
-) -> dict:
+) -> dict | None:
     """
     Generate a high-quality question for a concept with bounded retries, diversity checks,
     answer position randomization, format intelligence, and concept-grounded dynamic fallback.
@@ -1184,6 +1279,7 @@ async def generate_mcq_batch_bounded(
     concurrency_limit: int | None = None,
     initial_previous_stems: list[str] | None = None,
     existing_questions: list[dict] | None = None,
+    other_concepts: list[tuple[str, str]] | None = None,
 ) -> list[dict]:
     """
     Executes bounded concurrent question generation across planned slots, followed by
@@ -1295,14 +1391,19 @@ async def generate_mcq_batch_bounded(
                 question_index=slot.question_index + offset_try,
                 previous_stems=accepted_stems,
                 existing_questions=accepted_questions,
+                other_concepts=other_concepts,
             )
-            if not is_duplicate_stem(candidate_fb["prompt"], accepted_stems):
+            if candidate_fb is None:
+                break
+            networking = is_networking_concept(slot.concept_name, slot.concept_summary)
+            threshold = 0.75 if networking else PLAIN_SIMILARITY
+            if not is_duplicate_stem(candidate_fb["prompt"], accepted_stems, threshold=threshold):
                 fb_q = candidate_fb
                 break
 
         if fb_q is None:
             logger.warning(
-                f"Fallback for slot {slot.slot_id} duplicated an existing question; skipping insertion."
+                f"Fallback for slot {slot.slot_id} had nothing new to ask; skipping insertion."
             )
             continue
 

@@ -12,7 +12,11 @@ import { PracticeButton } from "@/components/synapse/PracticeButton";
 
 export const Route = createFileRoute("/student/brain")({
   validateSearch: z.object({ c: z.string().optional() }),
-  head: () => meta("Tailored revision", "Personalised revision notes generated from your recent performance."),
+  head: () =>
+    meta(
+      "Tailored revision",
+      "Personalised revision notes generated from your recent performance.",
+    ),
   component: Brain,
 });
 
@@ -21,28 +25,51 @@ function Brain() {
   const notes = useNotes();
   const { c } = Route.useSearch();
   const active = recs.find((r) => r.concept.id === c) ?? recs[0];
-  const src = active && notes.find((n) => n?.published && Array.isArray(n?.conceptIds) && n.conceptIds.includes(active.concept.id));
+  const src =
+    active &&
+    notes.find(
+      (n) =>
+        n?.published && Array.isArray(n?.conceptIds) && n.conceptIds.includes(active.concept.id),
+    );
+  // Real concepts carry their links from the server; demo concepts use the demo graph.
+  const relatedIds = !active
+    ? []
+    : "relatedConceptIds" in active.concept
+      ? active.concept.relatedConceptIds
+      : neighbours(active.concept.id);
 
   return (
     <>
-      <PageHeader eyebrow="Your tailored revision" title="What to revisit next">Based on your recent tests, reading and graph activity.</PageHeader>
+      <PageHeader eyebrow="Your tailored revision" title="What to revisit next">
+        Based on your recent tests, reading and graph activity.
+      </PageHeader>
       {recs.length === 0 ? (
         <div className="rounded-lg border border-dashed border-border p-12 text-center">
           <h3 className="font-display text-lg">No revision recommendations yet</h3>
           <p className="mt-1 text-sm text-muted-foreground">
-            Complete learning sessions or tests to receive tailored revision notes based on your concept mastery.
+            Complete learning sessions or tests to receive tailored revision notes based on your
+            concept mastery.
           </p>
         </div>
       ) : (
-        <div className="grid gap-8 lg:grid-cols-[18rem_1fr]">
+        <div className="grid grid-cols-1 gap-8 lg:grid-cols-[18rem_minmax(0,1fr)]">
           <ol className="space-y-2" aria-label="Recommendations">
             {recs.map((r, i) => (
               <li key={r.concept.id}>
-                <Link to="/student/brain" search={{ c: r.concept.id }} aria-current={active?.concept.id === r.concept.id ? "true" : undefined}
-                  className={cn("ink-card ink-hover block p-4", active?.concept.id === r.concept.id && "border-foreground")}>
+                <Link
+                  to="/student/brain"
+                  search={{ c: r.concept.id }}
+                  aria-current={active?.concept.id === r.concept.id ? "true" : undefined}
+                  className={cn(
+                    "ink-card ink-hover block p-4",
+                    active?.concept.id === r.concept.id && "border-foreground",
+                  )}
+                >
                   <p className="text-xs text-muted-foreground">{i + 1}</p>
                   <p className="font-display text-lg">{r.concept.name}</p>
-                  <div className="mt-2"><MasteryBar value={r.concept.mastery} label={r.concept.name} /></div>
+                  <div className="mt-2">
+                    <MasteryBar value={r.concept.mastery} label={r.concept.name} />
+                  </div>
                 </Link>
               </li>
             ))}
@@ -50,8 +77,17 @@ function Brain() {
 
           <AnimatePresence mode="wait">
             {active && (
-              <motion.article key={active.concept.id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="ink-card max-w-[72ch] p-6 md:p-8">
-                <p className="flex items-center gap-2 text-xs uppercase tracking-[0.16em] text-muted-foreground"><Sparkles className="size-3.5" aria-hidden="true" /> Generated for you · {active.concept.category}</p>
+              <motion.article
+                key={active.concept.id}
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0 }}
+                className="ink-card max-w-[72ch] p-6 md:p-8"
+              >
+                <p className="flex items-center gap-2 text-xs uppercase tracking-[0.16em] text-muted-foreground">
+                  <Sparkles className="size-3.5" aria-hidden="true" /> Generated for you ·{" "}
+                  {active.concept.category}
+                </p>
                 <h2 className="mt-2 text-4xl">{active.concept.name}</h2>
                 <p className="mt-4 text-lg leading-8">{active.concept.description}</p>
 
@@ -61,21 +97,45 @@ function Brain() {
                 </div>
 
                 <h3 className="mt-8 text-xl">Important points</h3>
-                <ul className="mt-2 list-disc space-y-1 pl-5">{active.points.map((p) => <li key={p}>{p}</li>)}</ul>
+                <ul className="mt-2 list-disc space-y-1 pl-5">
+                  {active.points.map((p) => (
+                    <li key={p}>{p}</li>
+                  ))}
+                </ul>
 
                 {active.example && (
                   <>
                     <h3 className="mt-8 text-xl">Example</h3>
-                    <pre className="mt-2 overflow-x-auto rounded-md bg-muted p-4 font-mono text-sm leading-6"><code>{active.example}</code></pre>
+                    <pre className="mt-2 overflow-x-auto rounded-md bg-muted p-4 font-mono text-sm leading-6">
+                      <code>{active.example}</code>
+                    </pre>
                   </>
                 )}
 
-                <h3 className="mt-8 text-xl">Related concepts</h3>
-                <div className="mt-2 flex flex-wrap gap-1.5">{neighbours(active.concept.id).map((n) => <ConceptChip key={n} id={n} />)}</div>
+                {relatedIds.length > 0 && (
+                  <>
+                    <h3 className="mt-8 text-xl">Related concepts</h3>
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {relatedIds.map((n) => (
+                        <ConceptChip key={n} id={n} />
+                      ))}
+                    </div>
+                  </>
+                )}
 
                 <div className="mt-8 flex flex-wrap gap-2">
-                  {src && <Button asChild variant="outline"><Link to="/student/notes/$id" params={{ id: src.id }}>Open original notes</Link></Button>}
-                  <Button asChild variant="outline"><Link to="/student/graph" search={{ focus: active.concept.id }}>Show on graph</Link></Button>
+                  {src && (
+                    <Button asChild variant="outline">
+                      <Link to="/student/notes/$id" params={{ id: src.id }}>
+                        Open original notes
+                      </Link>
+                    </Button>
+                  )}
+                  <Button asChild variant="outline">
+                    <Link to="/student/graph" search={{ focus: active.concept.id }}>
+                      Show on graph
+                    </Link>
+                  </Button>
                   <PracticeButton conceptId={active.concept.id} />
                 </div>
               </motion.article>
@@ -86,4 +146,3 @@ function Brain() {
     </>
   );
 }
-

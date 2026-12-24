@@ -3,6 +3,7 @@ import logging
 import os
 from typing import Callable, Optional
 
+import jwt
 from fastapi import HTTPException, Request, Response, status
 from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import TimeoutError as RedisTimeoutError
@@ -87,7 +88,11 @@ def extract_client_ip(request: Request) -> str:
 
 
 def extract_user_id(request: Request) -> str:
-    """Extracts user ID from request state or auth token without re-decoding."""
+    """
+    Rate-limit key for the caller: the user ID from a verified token, otherwise
+    the client IP. An unverified "sub" must never be used here, or a forged token
+    could dodge the limit or burn through another user's quota.
+    """
     # Check if user payload was already unpacked onto request.state
     if hasattr(request, "state") and hasattr(request.state, "user_id"):
         return request.state.user_id
@@ -97,14 +102,14 @@ def extract_user_id(request: Request) -> str:
     if auth_header.lower().startswith("bearer "):
         token = auth_header[7:]
         try:
-            import jwt
             secret = os.environ.get("JWT_SECRET", "")
             if secret:
-                payload = jwt.decode(token, secret, algorithms=["HS256"], options={"verify_signature": False})
-                return payload.get("sub", "anon")
-        except Exception:
+                sub = jwt.decode(token, secret, algorithms=["HS256"]).get("sub")
+                if sub:
+                    return sub
+        except jwt.InvalidTokenError:
             pass
-    return "anon"
+    return f"ip:{hash_identifier(extract_client_ip(request))}"
 
 
 class RateLimitResult:

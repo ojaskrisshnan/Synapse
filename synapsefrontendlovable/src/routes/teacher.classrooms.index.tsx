@@ -17,7 +17,15 @@ import {
 import { useDemo } from "@/stores/demo-store";
 import { getToken } from "@/api/client";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
@@ -37,7 +45,7 @@ function Classrooms() {
     const map = new Map<string, number>();
     if (dashboard?.classrooms) {
       for (const c of dashboard.classrooms) {
-        map.set(c.id, c.averageMastery);
+        if (c.averageMastery != null) map.set(c.id, Math.round(c.averageMastery));
       }
     }
     return map;
@@ -45,7 +53,9 @@ function Classrooms() {
 
   return (
     <>
-      <PageHeader eyebrow="Teaching" title="Classrooms" actions={<NewClassroom />}>Every class you teach, with its join code and current standing.</PageHeader>
+      <PageHeader eyebrow="Teaching" title="Classrooms" actions={<NewClassroom />}>
+        Every class you teach, with its join code and current standing.
+      </PageHeader>
       {classes.length === 0 ? (
         <div className="rounded-lg border border-dashed border-border p-12 text-center">
           <h3 className="font-display text-lg">No classrooms yet</h3>
@@ -57,26 +67,45 @@ function Classrooms() {
         <ul className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           {classes.map((c) => (
             <li key={c.id}>
-              <Link to="/teacher/classrooms/$id" params={{ id: c.id }} className="ink-card ink-hover flex h-full flex-col p-5">
-                <p className="text-xs uppercase tracking-[0.14em] text-muted-foreground">{c.subject}</p>
+              <Link
+                to="/teacher/classrooms/$id"
+                params={{ id: c.id }}
+                className="ink-card ink-hover flex h-full flex-col p-5"
+              >
+                <p className="text-xs uppercase tracking-[0.14em] text-muted-foreground">
+                  {c.subject}
+                </p>
                 <h2 className="mt-2 text-2xl">{c.name}</h2>
                 <p className="mt-2 flex-1 text-sm text-muted-foreground">{c.description}</p>
                 <dl className="mt-4 grid grid-cols-3 gap-2 text-sm">
-                  <div><dt className="text-muted-foreground">Students</dt><dd>{c.studentIds.length}</dd></div>
-                  <div><dt className="text-muted-foreground">Tests</dt><dd>{tests.filter((t) => t.classroomId === c.id).length}</dd></div>
-                  <div><dt className="text-muted-foreground">Notes</dt><dd>{notes.filter((n) => n.classroomId === c.id).length}</dd></div>
+                  <div>
+                    <dt className="text-muted-foreground">Students</dt>
+                    <dd>{c.studentIds.length}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-muted-foreground">Tests</dt>
+                    <dd>{tests.filter((t) => t.classroomId === c.id).length}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-muted-foreground">Notes</dt>
+                    <dd>{notes.filter((n) => n.classroomId === c.id).length}</dd>
+                  </div>
                 </dl>
                 <div className="mt-4">
                   <MasteryBar
                     value={
-                      token && dashboard
+                      token
                         ? (classroomMasteryMap.get(c.id) ?? null)
-                        : (c.studentIds.length ? classAverageMastery(c.studentIds) : null)
+                        : c.studentIds.length
+                          ? classAverageMastery(c.studentIds)
+                          : null
                     }
                     label={c.name}
                   />
                 </div>
-                <p className="mt-3 text-sm">Join code <span className="font-mono tracking-widest">{c.joinCode}</span></p>
+                <p className="mt-3 text-sm">
+                  Join code <span className="font-mono tracking-widest">{c.joinCode}</span>
+                </p>
               </Link>
             </li>
           ))}
@@ -120,16 +149,34 @@ function NewClassroom() {
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild><Button><Plus className="size-4" aria-hidden="true" /> New classroom</Button></DialogTrigger>
+      <DialogTrigger asChild>
+        <Button>
+          <Plus className="size-4" aria-hidden="true" /> New classroom
+        </Button>
+      </DialogTrigger>
       <DialogContent>
         <form onSubmit={handleSubmit}>
           <DialogHeader>
             <DialogTitle className="font-display text-2xl font-normal">New classroom</DialogTitle>
-            <DialogDescription>Students will join with a generated six-character code.</DialogDescription>
+            <DialogDescription>
+              Students will join with a generated six-character code.
+            </DialogDescription>
           </DialogHeader>
           <div className="my-6 space-y-4">
-            <div className="space-y-2"><Label htmlFor="cname">Name</Label><Input id="cname" required value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Operating Systems" /></div>
-            <div className="space-y-2"><Label htmlFor="csub">Subject</Label><Input id="csub" value={subject} onChange={(e) => setSubject(e.target.value)} /></div>
+            <div className="space-y-2">
+              <Label htmlFor="cname">Name</Label>
+              <Input
+                id="cname"
+                required
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="e.g. Operating Systems"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="csub">Subject</Label>
+              <Input id="csub" value={subject} onChange={(e) => setSubject(e.target.value)} />
+            </div>
           </div>
           <DialogFooter>
             <Button type="submit" disabled={!name.trim() || isCreating}>
