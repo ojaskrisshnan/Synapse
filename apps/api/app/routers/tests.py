@@ -7,6 +7,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import logging
@@ -553,6 +554,10 @@ async def submit_test(
     db: AsyncSession = Depends(get_db),
 ):
     test = await _get_test_for_student(test_id, student_id, db)
+    # One attempt: the correct answers are shown after it
+    already_taken = HTTPException(status_code=409, detail="You have already taken this test.")
+    if await _has_submitted(test_id, student_id, db):
+        raise already_taken
 
     questions = json.loads(test.questions) if test.questions else []
     correct: list[str] = []
@@ -598,7 +603,8 @@ async def submit_test(
             is_late = True
 
     # Save submission
-    sub_id = f"sub-{uuid.uuid4().hex[:10]}"
+    # The same ID for every attempt, so the database refuses a second one sent at the same moment
+    sub_id = f"sub-{uuid.uuid5(uuid.NAMESPACE_OID, f'{test_id}/{student_id}').hex}"
     sub = SubmissionRow(
         id=sub_id,
         test_id=test_id,
@@ -609,6 +615,11 @@ async def submit_test(
         submitted_at=now,
     )
     db.add(sub)
+    try:
+        await db.flush()
+    except IntegrityError:
+        await db.rollback()
+        raise already_taken from None
 
     # Query concept rows to get their real human-readable names
     cids = list(concept_q_stats.keys())

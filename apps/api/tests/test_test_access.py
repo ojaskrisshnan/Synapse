@@ -1,5 +1,6 @@
 """Who may see, take and publish a test, and when a student gets to see the answers."""
 
+import asyncio
 import uuid
 
 import pytest
@@ -98,10 +99,17 @@ async def test_teacher_cannot_join_a_classroom_as_a_student(client, school):
     assert (await client.post("/classrooms/join", json=code, headers=await register(client, "teacher"))).status_code == 403
 
 
-async def test_retakes_do_not_inflate_completion(client, school):
-    for given in ("4", "2"):
-        r = await client.post(f"/tests/{school['test']['id']}/submit", json={"answers": {"q1": given}}, headers=school["member"])
-        assert r.status_code == 200
+async def test_a_test_can_only_be_taken_once(client, school):
+    async def submit(answer):
+        url = f"/tests/{school['test']['id']}/submit"
+        return await client.post(url, json={"answers": {"q1": answer}}, headers=school["member"])
+
+    # Two at the same moment, then one that has seen the answers
+    assert sorted(r.status_code for r in await asyncio.gather(submit("4"), submit("4"))) == [200, 409]
+    assert (await submit("2")).status_code == 409
+    [mine] = (await client.get("/submissions", headers=school["member"])).json()
+    assert mine["score"] == 0
+
     board = (await client.get("/analytics/teacher-dashboard", headers=school["teacher"])).json()
     assert board["overview"]["completionRate"] == 100
     assert board["tests"][0]["submissionCount"] == 1 and board["tests"][0]["completionRate"] == 100

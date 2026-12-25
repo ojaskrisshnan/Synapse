@@ -1,5 +1,5 @@
 import { createFileRoute, Link, notFound } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { Check, Clock, X, Loader2 } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -7,7 +7,13 @@ import { toast } from "sonner";
 import { meta } from "@/lib/meta";
 import { plural } from "@/lib/plural";
 import { ConceptChip, Empty, Section, MasteryBar } from "@/components/synapse/ui";
-import { useTest, useConceptNames, apiSubmitTest, invalidateQueries } from "@/services/synapse";
+import {
+  useTest,
+  useConceptNames,
+  useStudentTests,
+  apiSubmitTest,
+  invalidateQueries,
+} from "@/services/synapse";
 import { useDemo, type TestResult } from "@/stores/demo-store";
 import { getToken } from "@/api/client";
 import type { Test } from "@/demo/data";
@@ -44,24 +50,94 @@ function TestPage() {
   }
   if (!test) throw notFound();
   if (test.questions.length === 0) return <Empty>This test has no questions yet.</Empty>;
-  return <TakeTest key={test.id} test={test} />;
+  return <TestSession key={test.id} test={test} />;
 }
 
-function TakeTest({ test }: { test: Test }) {
+function TestSession({ test }: { test: Test }) {
+  const [started, setStarted] = useState(false);
+  const [done, setDone] = useState<{ result: TestResult; answers: Record<string, string> }>();
+  const earlier = useStudentTests().completed.find((c) => c.test.id === test.id);
+
+  if (done) return <Results test={test} {...done} />;
+  if (earlier) return <Review test={test} score={earlier.sub.score} />;
+  if (started)
+    return <TakeTest test={test} onDone={(result, answers) => setDone({ result, answers })} />;
+  return (
+    <div className="ink-card mx-auto max-w-xl p-8 text-center">
+      <p className="text-xs uppercase tracking-[0.14em] text-muted-foreground">Test</p>
+      <h1 className="mt-2 text-3xl">{test.title}</h1>
+      <p className="mt-4 text-muted-foreground">
+        {plural(test.questions.length, "question")} · {plural(test.durationMin, "minute")}
+      </p>
+      <p className="mt-2 text-sm text-muted-foreground">
+        You can take this test once. Stay on this page: your answers are submitted when the time
+        runs out.
+      </p>
+      <Button className="mt-6" onClick={() => setStarted(true)}>
+        Start test
+      </Button>
+    </div>
+  );
+}
+
+/** A test taken earlier. */
+function Review({ test, score }: { test: Test; score: number }) {
+  return (
+    <div className="mx-auto max-w-3xl space-y-6">
+      <div className="text-center">
+        <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">
+          Completed · {test.title}
+        </p>
+        <p className="mt-4 font-display text-8xl" aria-label={`Score ${score} percent`}>
+          {Math.round(score)}%
+        </p>
+        <p className="mt-2 text-muted-foreground">You have already taken this test.</p>
+      </div>
+      <Section title="Questions and answers">
+        <ol className="space-y-3">
+          {test.questions.map((q, k) => (
+            <li key={q.id} className="border-b border-border pb-3 last:border-0">
+              <p className="whitespace-pre-line">
+                {k + 1}. {q.prompt}
+              </p>
+              {q.answer && <p className="text-sm text-muted-foreground">Answer: {q.answer}</p>}
+            </li>
+          ))}
+        </ol>
+      </Section>
+      <div className="flex justify-center">
+        <Button asChild variant="outline">
+          <Link to="/student">Back to today</Link>
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function TakeTest({
+  test,
+  onDone,
+}: {
+  test: Test;
+  onDone: (result: TestResult, answers: Record<string, string>) => void;
+}) {
   const queryClient = useQueryClient();
   const submit = useDemo((s) => s.submitTest);
   const conceptName = useConceptNames();
   const [i, setI] = useState(0);
   const [answers, setAnswers] = useState<Record<string, string>>({});
-  const [result, setResult] = useState<TestResult | null>(null);
   const [left, setLeft] = useState(test.durationMin * 60);
   const [isSubmitting, setIsSubmitting] = useState(false);
   useEffect(() => {
-    if (result) return;
-    const t = setInterval(() => setLeft((l) => Math.max(0, l - 1)), 1000);
+    // By the clock, because browsers slow timers down in background tabs
+    const end = Date.now() + test.durationMin * 60_000;
+    const t = setInterval(() => setLeft(Math.max(0, Math.ceil((end - Date.now()) / 1000))), 1000);
     return () => clearInterval(t);
-  }, [result]);
-  if (result) return <Results test={test} result={result} answers={answers} />;
+  }, [test.durationMin]);
+  const finishRef = useRef<() => void>(undefined);
+  useEffect(() => {
+    if (left === 0) finishRef.current?.();
+  }, [left]);
 
   const q = test.questions[i]!;
   const answered = Object.values(answers).filter(Boolean).length;
@@ -75,7 +151,7 @@ function TakeTest({ test }: { test: Test }) {
       try {
         const res = await apiSubmitTest(test.id, answers);
         if (res && res.score !== undefined) {
-          setResult(res);
+          onDone(res, answers);
           await invalidateQueries.testSubmitted(queryClient);
           if (res.isLate || res.status === "submitted_late") {
             toast.warning(`Test submitted late. Score: ${res.score}%`);
@@ -88,14 +164,18 @@ function TakeTest({ test }: { test: Test }) {
         const msg = err instanceof Error ? err.message : "Failed to submit test";
         toast.error(msg);
         setIsSubmitting(false);
+        // It may have been taken in another tab
+        await invalidateQueries.testSubmitted(queryClient);
         return;
       }
     }
     const r = submit(test.id, answers);
-    setResult(r);
+    onDone(r, answers);
     toast.success(`Test completed! Score: ${r.score}%`);
-    setIsSubmitting(false);
   };
+  useEffect(() => {
+    finishRef.current = finish;
+  });
 
   return (
     <div className="mx-auto max-w-3xl">
