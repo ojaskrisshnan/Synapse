@@ -2,6 +2,8 @@
 
 The teacher and student website. The [main README](../README.md) explains how to run the whole project.
 
+Check changes with `npm run typecheck`, `npm run lint` and `npm run build`.
+
 This project was built with [Lovable](https://lovable.dev).
 
 ## Build with Lovable
