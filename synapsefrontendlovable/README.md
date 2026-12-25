@@ -1,6 +1,6 @@
-# Pixel Perfect
+# Synapse web app
 
-Implement exactly the screenshot and nothing else
+The teacher and student website. The [main README](../README.md) explains how to run the whole project.
 
 This project was built with [Lovable](https://lovable.dev).
 

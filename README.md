@@ -69,6 +69,9 @@ python -m alembic upgrade head
 AI worker, the web app, PostgreSQL and Redis. In the Render dashboard choose **New > Blueprint** and
 select this repository. Secrets are generated for you; an AI provider key is optional.
 
+Once Render has access to the repository on GitHub, a push to the deployed branch updates each service
+whose folder changed (`apps/api` or `synapsefrontendlovable`).
+
 On the free plans, services sleep when unused, so the first visit is slow, and Render deletes a free
 database after 30 days. Choose paid plans to keep real data.
 
