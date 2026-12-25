@@ -624,11 +624,14 @@ def is_networking_concept(concept_name: str, concept_summary: str = "") -> bool:
 
 
 def _without_name(summary: str, concept_name: str) -> str:
-    """The description with a blank where it names its own concept, which would give the answer away."""
+    """The description without the name of its own concept, which would give the answer away."""
     name = re.escape(singular(concept_name))
     # The edges must not be ASCII letters: "Go" is not in "algorithm", but Chinese has no spaces between words
     pattern = rf"(?<![A-Za-z0-9])(?:(?:an?|the) )?{name}(?:e?s)?(?![A-Za-z0-9])"
-    return re.sub(pattern, "___", summary, flags=re.IGNORECASE)
+    text = re.sub(pattern, "___", summary, flags=re.IGNORECASE)
+    # "Osmosis is the movement of water" reads best as "The movement of water"
+    text = re.sub(r"^___ (?:is|are) (?=(?:an?|the) )", "", text)
+    return text[:1].upper() + text[1:]
 
 
 def _plain_fallback_question(

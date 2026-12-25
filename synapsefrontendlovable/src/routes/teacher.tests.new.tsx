@@ -37,6 +37,8 @@ export const Route = createFileRoute("/teacher/tests/new")({
 
 const STEPS = ["Classroom", "Concepts", "Questions", "Configure", "Preview"] as const;
 
+const isBlank = (q: Question) => ![q.prompt, q.answer, ...(q.options ?? [])].some((t) => t?.trim());
+
 /** The question as students will see it: trimmed, without the options left blank. */
 const tidy = (q: Question): Question => ({
   ...q,
@@ -131,7 +133,8 @@ function NewTest() {
           conceptIds: picked,
           count,
         });
-        setQs([...qs, ...generated]);
+        // Questions nobody has started writing would only block the next step
+        setQs((now) => [...now.filter((q) => !isBlank(q)), ...generated]);
         if (generated.length === count) {
           toast.success(`Generated ${plural(count, "question")}`);
         } else {

@@ -118,7 +118,7 @@ async def generate(monkeypatch, concepts, count):
 async def test_offline_questions_are_about_the_notes(monkeypatch):
     questions = await generate(monkeypatch, BIOLOGY, 9)
     assert len({q["prompt"] for q in questions}) == 9
-    summaries = {name: summary.replace(name, "___").rstrip(".") for name, summary in BIOLOGY}
+    summaries = {name: mcq._without_name(summary.rstrip("."), name) for name, summary in BIOLOGY}
     for q in questions:
         concept, summary = q["conceptId"], summaries[q["conceptId"]]
         assert q["answer"] in q["options"] and len(set(q["options"])) == len(q["options"])
@@ -131,8 +131,8 @@ async def test_offline_questions_are_about_the_notes(monkeypatch):
 
 def test_descriptions_do_not_name_their_concept():
     for name, summary, expected in [
-        ("Python lists", "A Python list is an ordered collection", "___ is an ordered collection"),
-        ("C#", "C# is a managed language", "___ is a managed language"),
+        ("Python lists", "A Python list is an ordered collection", "An ordered collection"),
+        ("C#", "C# is a managed language", "A managed language"),
         ("Go", "Go has goroutines, and algorithms are fast", "___ has goroutines, and algorithms are fast"),
         ("कोशिका", "कोशिका जीवन की मूल इकाई है", "___ जीवन की मूल इकाई है"),
         ("细胞", "细胞是生命的基本单位", "___是生命的基本单位"),
